@@ -8,8 +8,19 @@ interface InstallPromptEvent extends Event { prompt(): Promise<void> }
 export const isStandalone = () =>
   window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 
-const isIos = () =>
-  /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const ua = navigator.userAgent;
+const isIos = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// Links opened from Messenger, Instagram etc. load in that app's own browser, which can't add to the Home Screen.
+const inAppBrowser = /FBAN|FBAV|FB_IAB|FBIOS|Messenger|Instagram|Line\/|MicroMessenger|Snapchat|TikTok|musical_ly|Bytedance|GSA\//i.test(ua);
+const iosChrome = /CriOS/.test(ua);
+// iOS 26+ Safari keeps Share behind the ••• button. (iOS froze its own version in the user agent; Safari's isn't.)
+const safariVersion = Number(ua.match(/Version\/(\d+)/)?.[1] ?? 0);
+
+const ShareIcon = () => (
+  <svg className="share-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 3v12M8 7l4-4 4 4M7 11H5v10h14V11h-2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
 
 let deferred: InstallPromptEvent | null = null;
 const waiting = new Set<() => void>();
@@ -48,13 +59,30 @@ export function InstallHint() {
       </div>
     );
   }
-  if (!isIos()) return null;
+  if (inAppBrowser) {
+    return (
+      <div className="install card">
+        <b>📲 Open this in {isIos ? 'Safari' : 'your browser'} first</b>
+        <p className="muted small">
+          You're in another app's browser (like Messenger), which can't add this to your Home Screen. Tap <b>•••</b> at
+          the top and choose <b>Open in {isIos ? 'Safari' : 'browser'}</b>.
+        </p>
+      </div>
+    );
+  }
+  if (!isIos) return null;
   return (
     <div className="install card">
       <b>📲 Add this to your Home Screen</b>
       <p className="muted small">
-        In Safari, tap <b>Share</b> <span aria-hidden>⎋</span> then <b>Add to Home Screen</b>, and play from the icon.
-        If you already signed up here, log in again there with your name and PIN.
+        {iosChrome ? (
+          <>Tap <ShareIcon /> <b>Share</b> in the address bar, then <b>Add to Home Screen</b>.</>
+        ) : safariVersion >= 26 ? (
+          <>Tap <b>•••</b> next to the address bar, then <ShareIcon /> <b>Share</b>, scroll down, and tap <b>Add to Home Screen</b>.</>
+        ) : (
+          <>Tap <ShareIcon /> <b>Share</b> at the bottom of Safari, scroll down, and tap <b>Add to Home Screen</b>.</>
+        )}
+        {' '}Then play from the icon. If you already signed up here, log in there with your name and PIN.
       </p>
       <button className="link" onClick={dismiss}>Got it</button>
     </div>

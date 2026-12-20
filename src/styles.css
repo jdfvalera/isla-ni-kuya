@@ -46,6 +46,7 @@ input:focus, select:focus { outline: 2px solid var(--accent); border-color: tran
 .tagline { color: var(--muted); margin: 0.6em 0 0; }
 .install { margin-bottom: 1em; border: 1px solid var(--surface-2); }
 .install p { margin: 0.4em 0 0.6em; line-height: 1.45; }
+.share-icon { width: 1.05em; height: 1.05em; vertical-align: -0.15em; color: var(--accent-2); }
 .tabs { display: flex; background: var(--surface); border-radius: 12px; padding: 4px; margin: 1em 0; }
 .tabs button { flex: 1; background: none; color: var(--muted); }
 .tabs button.active { background: var(--surface-2); color: var(--text); }
