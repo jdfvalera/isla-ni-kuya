@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Store, WithId } from '../backend';
-import { DIFFICULTY_ODDS } from '../quests';
+import { DIFFICULTY_ODDS, SORRY_LINES } from '../quests';
 import {
-  completeQuest, endGame, ensureHand, GAME, logOut, paths, ranked, removePlayer, resetGame, skipQuest, startGame, undoEvent,
-  type DoneEvent, type Game, type Hand, type Media, type Player, type Quest,
+  completeQuest, endGame, ensureHand, GAME, logOut, paths, ranked, removePlayer, resetGame, skipWithSorry, startGame,
+  undoEvent, weakest, type DoneEvent, type Game, type Hand, type Media, type Player, type Quest,
 } from '../game';
 import {
   driveThumb, enqueue, gameFolderUrl, localPreview, MAX_BYTES, retry, uploadsEnabled, useUploads, type UploadState,
@@ -30,7 +30,7 @@ export default function GameView({ store, pid, onLogOut }: Props) {
   const isAdmin = game?.adminPid === pid;
   const names = useMemo(() => Object.fromEntries(players.map((p) => [p.id, p.name])), [players]);
   // Points or feed left over from a test run while the island is closed: offer the reset again.
-  const leftovers = !!game && (events.length > 0 || players.some((p) => p.score !== 0 || p.skipsLeft !== game.settings.skips));
+  const leftovers = !!game && (events.length > 0 || players.some((p) => p.score !== 0 || (p.sorries ?? 0) !== 0));
 
   // Deal my hand once the game is running.
   const dealing = useRef(false);
@@ -91,7 +91,8 @@ function Lobby({ store, game, players, pid, isAdmin }: {
         <div className="logo">🏝️</div>
         <h2 className="lobby-title">Kuya opens the island when the trip starts.</h2>
         <p className="muted small">
-          You'll get {game.settings.handSize} quests at a time and {game.settings.skips} skips for the whole trip.
+          You'll get {game.settings.handSize} quests at a time. Skip any you don't want, but every skip means a
+          selfie video saying sorry to Kuya, and everyone sees it.
         </p>
         <button onClick={share}>{copied ? 'Link copied!' : 'Invite the others'}</button>
       </div>
@@ -114,7 +115,7 @@ function ResetLink({ store, players, events }: { store: Store; players: WithId<P
   const [busy, setBusy] = useState(false);
   const reset = async () => {
     if (!confirm(
-      'Reset the game? Everyone goes back to 0 points and 10 skips, the feed is wiped, and the island closes '
+      'Reset the game? Everyone goes back to 0 points and 0 sorries, the feed is wiped, and the island closes '
       + 'until you open it again. Sign-ups and PINs stay. Photos already in Google Drive stay there.',
     )) return;
     setBusy(true);
@@ -148,6 +149,7 @@ function Roster({ store, players, pid, isAdmin, adminPid, scores = false }: {
           </span>
           <span className="row">
             {isAdmin && p.id !== pid && <button className="link" onClick={() => remove(p)}>remove</button>}
+            {scores && !!p.sorries && <span className="sorries" title="Times they said sorry to Kuya">🙇 {p.sorries}</span>}
             {scores && <b>{p.score}</b>}
           </span>
         </li>
@@ -165,6 +167,7 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
 }) {
   const [tab, setTab] = useState<'quests' | 'scores' | 'feed'>('quests');
   const [finishing, setFinishing] = useState<Quest | null>(null);
+  const [skipping, setSkipping] = useState<Quest | null>(null);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [seen, setSeen] = useState(loadSeen);
@@ -178,11 +181,6 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
     setSeen(latest);
     try { localStorage.setItem(seenKey, String(latest)); } catch { /* ignore */ }
   }, [tab, events, seen]);
-
-  const skip = async (q: Quest) => {
-    if (!confirm(`Skip this quest? You have ${me.skipsLeft} skip${me.skipsLeft === 1 ? '' : 's'} left.`)) return;
-    try { await skipQuest(store, pid, q.key, players); } catch (e) { setError((e as Error).message); }
-  };
 
   const toggleReveal = (key: string) => {
     const next = new Set(revealed);
@@ -203,7 +201,7 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
       {tab === 'quests' && (
         <>
           <p className="muted small">
-            {me.skipsLeft} skip{me.skipsLeft === 1 ? '' : 's'} left · Odds: {pct(1)} easy · {pct(2)} medium · {pct(3)} hard
+            Odds: {pct(1)} easy · {pct(2)} medium · {pct(3)} hard · Skipping costs a sorry video 🙇
           </p>
           {!hand && <div className="spinner" />}
           {hand?.quests.map((q) => {
@@ -223,7 +221,7 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
                 {q.proof && <div className="proof muted small">{q.proof === 'video' ? '🎥 Video proof' : '📷 Photo proof'}</div>}
                 <div className="row">
                   <button className="primary" onClick={() => setFinishing(q)}>Quest done</button>
-                  <button disabled={me.skipsLeft <= 0} onClick={() => skip(q)}>Skip</button>
+                  <button onClick={() => setSkipping(q)}>Skip</button>
                 </div>
               </article>
             );
@@ -258,6 +256,25 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
               createdAt: Date.now(), offset: 0,
             })));
             setFinishing(null);
+          }}
+        />
+      )}
+
+      {skipping && (
+        <SorryDialog
+          quest={skipping}
+          onCancel={() => setSkipping(null)}
+          onSkip={async (video) => {
+            const media: Media[] = video ? [{ id: store.newId(), kind: 'video' }] : [];
+            const eventId = await skipWithSorry(store, pid, skipping.key, players, media);
+            if (video) {
+              await enqueue([{
+                id: media[0].id, code: GAME, eventId, uid: store.uid, player: me.name,
+                quest: `Sorry Kuya – skipped ${skipping.secret ? 'a secret task' : skipping.text}`, points: 0,
+                file: video, name: video.name, type: video.type, size: video.size, createdAt: Date.now(), offset: 0,
+              }]);
+            }
+            setSkipping(null);
           }}
         />
       )}
@@ -341,6 +358,85 @@ function DoneDialog({ quest, onCancel, onClaim }: {
   );
 }
 
+const randomLine = (not?: string) => {
+  const lines = SORRY_LINES.filter((l) => l !== not);
+  return lines[Math.floor(Math.random() * lines.length)];
+};
+
+/** Skipping costs a selfie video saying sorry to Kuya. It goes on the feed and into Drive. */
+function SorryDialog({ quest, onCancel, onSkip }: {
+  quest: Quest; onCancel: () => void; onSkip: (video: File | null) => Promise<void>;
+}) {
+  const [line, setLine] = useState(() => randomLine());
+  const [video, setVideo] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const url = useMemo(() => (video ? URL.createObjectURL(video) : null), [video]);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+
+  const pick = (list: FileList | null) => {
+    const f = list?.[0];
+    if (!f) return;
+    if (f.size > MAX_BYTES) { setError(`That video is over ${mb(MAX_BYTES)}. Keep it short.`); return; }
+    setError(null);
+    setVideo(f);
+  };
+
+  const needsVideo = uploadsEnabled && !video;
+  const skip = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onSkip(video);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="overlay" onClick={busy ? undefined : onCancel}>
+      <div className="dialog" onClick={(e) => e.stopPropagation()}>
+        <h3>Say sorry to Kuya 🙇</h3>
+        <p className="muted small">
+          Skipping: {quest.secret ? 'your secret task' : quest.text}
+        </p>
+        <p>
+          {uploadsEnabled
+            ? 'Record a selfie video saying sorry to Kuya, with feeling. It goes on the feed for everyone to see.'
+            : 'Say sorry to Kuya out loud, in front of the group, with feeling.'}
+        </p>
+        <blockquote className="sorry-line">“{line}”</blockquote>
+        <button className="link" onClick={() => setLine(randomLine(line))}>Another line</button>
+
+        {uploadsEnabled && (
+          <div className="thumbs">
+            {video && url ? (
+              <div className="thumb">
+                <video src={`${url}#t=0.1`} muted playsInline preload="metadata" />
+                <button className="remove" aria-label="Remove" onClick={() => setVideo(null)}>×</button>
+              </div>
+            ) : (
+              <label className="thumb add">
+                <input type="file" accept="video/*" capture="user" hidden onChange={(e) => { pick(e.target.files); e.target.value = ''; }} />
+                <span>🎥<br />Record</span>
+              </label>
+            )}
+          </div>
+        )}
+
+        {error && <p className="error">{error}</p>}
+        <div className="row">
+          <button onClick={onCancel} disabled={busy}>I'll do it</button>
+          <button className="primary" disabled={needsVideo || busy} onClick={skip}>
+            {busy ? 'Skipping…' : needsVideo ? 'Record first' : 'Skip it'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Progress for this phone's uploads, with a retry when one stalls. */
 function UploadBar() {
   const uploads = useUploads();
@@ -385,12 +481,23 @@ function Feed({ events, names, canUndo, onUndo }: {
   return (
     <ul className="feed">
       {events.map((e) => (
-        <li key={e.id} className={`card ${e.undone ? 'undone' : ''}`}>
-          <div className="row between">
-            <span><b>{names[e.byPid] ?? '?'}</b> <span className="muted small">{kindLabel(e)}{e.secret ? ' revealed' : ''}</span></span>
-            <span className="pts-inline">+{e.points}</span>
-          </div>
-          <p className="feed-text">{e.text}</p>
+        <li key={e.id} className={`card ${e.undone ? 'undone' : ''}${e.skipped ? ' sorry' : ''}`}>
+          {e.skipped ? (
+            <>
+              <div className="row between">
+                <span><b>{names[e.byPid] ?? '?'}</b> <span className="muted small">🙇 said sorry to Kuya</span></span>
+              </div>
+              <p className="feed-text">Skipped {e.text}</p>
+            </>
+          ) : (
+            <>
+              <div className="row between">
+                <span><b>{names[e.byPid] ?? '?'}</b> <span className="muted small">{kindLabel(e)}{e.secret ? ' revealed' : ''}</span></span>
+                <span className="pts-inline">+{e.points}</span>
+              </div>
+              <p className="feed-text">{e.text}</p>
+            </>
+          )}
           {e.caption && <p className="caption">“{e.caption}”</p>}
           {e.media.length > 0 && (
             <div className="thumbs">
@@ -399,7 +506,7 @@ function Feed({ events, names, canUndo, onUndo }: {
           )}
           <div className="row between">
             <span className="muted small">{timeAgo(e.at)}</span>
-            {canUndo && !e.undone && (
+            {canUndo && !e.undone && !e.skipped && (
               <button className="link" onClick={() => confirm('Void this quest and take the points back?') && onUndo(e.id)}>void</button>
             )}
             {e.undone && <span className="tag">voided</span>}
@@ -447,13 +554,19 @@ function Ended({ store, players, events, names, pid }: {
   store: Store; players: WithId<Player>[]; events: WithId<DoneEvent>[]; names: Record<string, string>; pid: string;
 }) {
   const top = ranked(players)[0];
-  const done = events.filter((e) => !e.undone).length;
+  const weak = weakest(players);
+  const done = events.filter((e) => !e.undone && !e.skipped).length;
   return (
     <section>
       <div className="card center-text">
         <div className="logo">🏆</div>
         <h2 className="winner">{top ? `${top.name} wins Isla ni Kuya!` : 'Game over'}</h2>
         <p className="muted small">{done} quest{done === 1 ? '' : 's'} done on the island</p>
+        {weak && (
+          <p className="award">
+            🙇 Pinakamahinang nilalang: <b>{weak.name}</b> ({weak.sorries} sorr{weak.sorries === 1 ? 'y' : 'ies'} to Kuya)
+          </p>
+        )}
       </div>
       <UploadBar />
       <FolderLink store={store} />

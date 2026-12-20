@@ -153,8 +153,83 @@ const secretMedium: Entry[] = [
 ];
 
 const secretHard: Entry[] = [
-  'Secret task: invent a fake Siquijor legend and get a islander to believe it.',
+  'Secret task: invent a fake Siquijor legend and get an islander to believe it.',
   'Secret task: take a selfie with every islander today without anyone realizing it is a task.',
+];
+
+// ── Silly pack: more Kuya's tasks and secret tasks ───────────────────
+
+const sillyEasy: Entry[] = [
+  ['Kuya\'s task: speak full conyo for 15 minutes. "Let\'s make kain na, I\'m so gutom na."', 'video'],
+  'Kuya\'s task: end every sentence with "charot" for 10 minutes.',
+  ['Kuya\'s task: do your best Kuya voice and make a dramatic announcement to the group.', 'video'],
+  ['Kuya\'s task: wear your shirt inside out until dinner.', 'photo'],
+  ['Kuya\'s task: narrate a group meal like a nature documentary for one minute.', 'video'],
+  'Kuya\'s task: answer every question with "Opo, Kuya" for 15 minutes.',
+  ['Kuya\'s task: wear sunglasses at night and dodge imaginary paparazzi.', 'video'],
+  ['Kuya\'s task: walk sideways like a crab for 20 meters on the beach.', 'video'],
+  ['Kuya\'s task: hug the nearest tree and tell it your problems for a full minute.', 'video'],
+  ['Kuya\'s task: get "KUYA" written on your arm in pen and keep it all day.', 'photo'],
+  ['Confession room: confess your most kadiri food habit.', 'video'],
+  ['Confession room: reveal your celebrity crush and act out meeting them.', 'video'],
+  ['Confession room: do a full teleserye cry about running out of sunscreen.', 'video'],
+  'Kuya\'s task: let the group choose your next drink or snack. No complaining.',
+];
+
+const sillyMedium: Entry[] = [
+  ['Kuya\'s task: do a beauty-queen runway walk down the beach, pageant wave included.', 'video'],
+  ['Kuya\'s task: answer this pageant question with full drama: "What is the true essence of being an islander?"', 'video'],
+  ['Kuya\'s task: report live on what the group is doing, like a primetime news field reporter, for one minute.', 'video'],
+  ['Kuya\'s task: do an OPM novelty dance (Otso-Otso, Spaghetti, Boom Tarat) in front of the group.', 'video'],
+  ['Kuya\'s task: dance the budots with {target}.', 'video'],
+  ['Kuya\'s task: sell a rock to an islander for at least ₱20 with a full sales pitch.', 'video'],
+  ['Kuya\'s task: build a sandcastle and give a 30-second real-estate tour of it.', 'video'],
+  ['Kuya\'s task: hold a dramatic funeral for an empty buko, eulogy included.', 'video'],
+  ['Kuya\'s task: read a restaurant menu out loud like a love poem.', 'video'],
+  ['Kuya\'s task: let {target} style your hair, and keep it for the rest of the day.', 'photo'],
+  'Kuya\'s task: be {target}\'s alalay for one hour. Carry their stuff and call them "Boss".',
+  ['Kuya\'s task: wear a banana-leaf or coconut-shell hat for an hour.', 'photo'],
+  ['Kuya\'s task: do your best impression of {target}, in front of them.', 'video'],
+  ['Kuya\'s task: pretend an engkanto possessed you for 30 seconds, then snap out of it.', 'video'],
+  ['Kuya\'s task: get three islanders to strike a boy-band pose and harmonize one line.', 'video'],
+];
+
+const sillyHard: Entry[] = [
+  ['Kuya\'s task: do 3 minutes of solo Zumba on the beach, full energy.', 'video'],
+  ['Kuya\'s task: greet every islander with "Magandang gabi, bayan!" in a newscaster voice for a whole evening.', 'video'],
+  ['Kuya\'s task: serenade {target} with a full love song, on one knee.', 'video'],
+  ['Kuya\'s task: wear a sheet mask in public for 15 minutes like it\'s totally normal.', 'photo'],
+  ['Kuya\'s task: perform a 1-minute stand-up comedy set about the trip.', 'video'],
+];
+
+const sillySecretEasy: Entry[] = [
+  'Secret task: hum the same song all day until someone asks you to stop.',
+  'Secret task: answer "Present!" every time someone says your name, until someone notices.',
+  'Secret task: get three islanders to high-five you within five minutes without saying why.',
+];
+
+const sillySecretMedium: Entry[] = [
+  ['Secret task: fake a phone call from Kuya in front of everyone. "Opo… opo… sige po, Kuya."', 'video'],
+  'Secret task: convince someone you saw a white lady at the resort last night.',
+  'Secret task: get someone to sing a fast-food jingle.',
+  'Secret task: move {target}\'s drink a little farther every time they look away, until they notice.',
+];
+
+const sillySecretHard: Entry[] = [
+  'Secret task: convince the group a celebrity is staying at your resort, and get someone to go look.',
+  ['Secret task: get someone to say "Kuya, sorry po" on camera without telling them why.', 'video'],
+];
+
+/** Skipping a quest costs a selfie video saying sorry to Kuya. The app suggests one of these. */
+export const SORRY_LINES = [
+  'Kuya, sorry po. Mahina akong nilalang.',
+  'Sorry Kuya, di ko talaga kaya.',
+  'Kuya, patawarin mo ako. Duwag ako.',
+  'Kuya, sorry. Pabigat ako sa isla.',
+  'Pasensya na Kuya, hanggang dito na lang ako.',
+  'Kuya, I\'m sorry. I am a weak, weak islander.',
+  'Kuya, sorry. Hindi ako karapat-dapat sa isla mo.',
+  'Kuya, nagmamakaawa ako. Huwag mo akong i-evict.',
 ];
 
 /** Chance of each difficulty when a quest is dealt. */
@@ -178,4 +253,10 @@ export const QUESTS: QuestTemplate[] = [
   ...make(secretEasy, 1, 'kuya', true),
   ...make(secretMedium, 2, 'kuya', true),
   ...make(secretHard, 3, 'kuya', true),
+  ...make(sillyEasy, 1, 'kuya'),
+  ...make(sillyMedium, 2, 'kuya'),
+  ...make(sillyHard, 3, 'kuya'),
+  ...make(sillySecretEasy, 1, 'kuya', true),
+  ...make(sillySecretMedium, 2, 'kuya', true),
+  ...make(sillySecretHard, 3, 'kuya', true),
 ];

@@ -1,0 +1,272 @@
+import { DIFFICULTY_ODDS, QUESTS } from './quests';
+// One game for the whole group. Players sign up with a name and a 4-digit PIN. Each phone's
+// anonymous sign-in is linked to a player by a login doc, which security rules only accept with
+// the right PIN, so the same player can log in on any phone.
+export const GAME = 'ISLA';
+export const DEFAULT_SETTINGS = { handSize: 4 };
+const gamePath = `games/${GAME}`;
+export const paths = {
+    game: gamePath,
+    players: `${gamePath}/players`,
+    events: `${gamePath}/events`,
+    player: (pid) => `${gamePath}/players/${pid}`,
+    pin: (pid) => `${gamePath}/pins/${pid}`,
+    login: (uid) => `${gamePath}/logins/${uid}`,
+    hand: (pid) => `${gamePath}/hands/${pid}`,
+    event: (id) => `${gamePath}/events/${id}`,
+};
+/** A player's id comes from their name, so names are unique ("Ana" and "ana" are the same person). */
+export const playerId = (name) => name.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
+export const validPin = (pin) => /^\d{4}$/.test(pin);
+const WRONG_PIN = 'Wrong name or PIN.';
+const isDenied = (e) => e?.code === 'permission-denied';
+/** The player this phone is logged in as, if any. */
+export async function currentPlayer(store) {
+    return (await store.get(paths.login(store.uid)))?.pid ?? null;
+}
+export async function signUp(store, name, pin) {
+    const pid = playerId(name);
+    if (!pid)
+        throw new Error('Use at least one letter or number in your name.');
+    if (!validPin(pin))
+        throw new Error('Your PIN must be 4 digits.');
+    await store.transact(async (tx) => {
+        const game = await tx.get(gamePath);
+        if (await tx.get(paths.player(pid))) {
+            throw new Error(`${name} is already on the island. If that's you, log in with your PIN.`);
+        }
+        if (game?.status === 'ended')
+            throw new Error('The game is over.');
+        const settings = game?.settings ?? DEFAULT_SETTINGS;
+        if (!game) {
+            const created = { adminPid: pid, status: 'lobby', settings, createdAt: Date.now() };
+            tx.set(gamePath, created);
+        }
+        tx.set(paths.pin(pid), { pin });
+        const player = { name, score: 0, sorries: 0, joinedAt: Date.now() };
+        tx.set(paths.player(pid), player);
+        const login = { pid, pin };
+        tx.set(paths.login(store.uid), login);
+    });
+    return pid;
+}
+export async function logIn(store, name, pin) {
+    const pid = playerId(name);
+    if (!pid || !validPin(pin))
+        throw new Error(WRONG_PIN);
+    if (!(await store.get(paths.player(pid)))) {
+        throw new Error(`No one called ${name.trim()} has signed up yet.`);
+    }
+    // Local mode has no security rules, so check the PIN here. Online, the rules check it.
+    if (store.kind === 'local' && (await store.get(paths.pin(pid)))?.pin !== pin) {
+        throw new Error(WRONG_PIN);
+    }
+    try {
+        const login = { pid, pin };
+        await store.set(paths.login(store.uid), login);
+    }
+    catch (e) {
+        throw isDenied(e) ? new Error(WRONG_PIN) : e;
+    }
+    return pid;
+}
+export async function logOut(store) {
+    await store.transact(async (tx) => tx.delete(paths.login(store.uid)));
+}
+export async function startGame(store) {
+    await store.update(gamePath, { status: 'playing', startedAt: Date.now() });
+}
+export async function endGame(store) {
+    await store.update(gamePath, { status: 'ended', endedAt: Date.now() });
+}
+/** Admin only: remove a player (a duplicate or someone who shouldn't be here). Frees up the name. */
+export async function removePlayer(store, pid) {
+    await store.transact(async (tx) => {
+        tx.delete(paths.player(pid));
+        tx.delete(paths.pin(pid));
+        tx.delete(paths.hand(pid));
+    });
+}
+function draw(hand, players, me) {
+    const others = players.filter((p) => p.id !== me);
+    const inHand = new Set(hand.quests.map((q) => q.templateId));
+    const usable = (q) => !inHand.has(q.id) && (others.length > 0 || !q.text.includes('{target}'));
+    // Unseen quests per difficulty; a difficulty whose deck is used up gets reshuffled.
+    const levels = [1, 2, 3].map((points) => {
+        const pool = QUESTS.filter((q) => q.points === points && usable(q));
+        let fresh = pool.filter((q) => !hand.used.includes(q.id));
+        if (fresh.length === 0 && pool.length > 0) {
+            const ids = new Set(pool.map((q) => q.id));
+            hand.used = hand.used.filter((id) => !ids.has(id));
+            fresh = pool;
+        }
+        return { points, fresh };
+    }).filter((l) => l.fresh.length > 0);
+    if (levels.length === 0)
+        return null;
+    // Pick a difficulty by its odds, then a random quest within it.
+    const total = levels.reduce((sum, l) => sum + DIFFICULTY_ODDS[l.points], 0);
+    let r = Math.random() * total;
+    const level = levels.find((l) => (r -= DIFFICULTY_ODDS[l.points]) < 0) ?? levels[levels.length - 1];
+    const t = level.fresh[Math.floor(Math.random() * level.fresh.length)];
+    hand.used.push(t.id);
+    // Firestore rejects undefined fields, so optional ones are only set when present.
+    const quest = {
+        key: Math.random().toString(36).slice(2, 10),
+        templateId: t.id,
+        text: t.text,
+        points: t.points,
+        kind: t.kind,
+        ...(t.proof && { proof: t.proof }),
+        ...(t.secret && { secret: true }),
+    };
+    if (t.text.includes('{target}')) {
+        const target = others[Math.floor(Math.random() * others.length)];
+        quest.text = t.text.replace('{target}', target.name);
+    }
+    return quest;
+}
+/** Deal a starting hand, or top it up after the hand size changed. Safe to call repeatedly. */
+export async function ensureHand(store, pid, players, handSize) {
+    await store.transact(async (tx) => {
+        const hand = (await tx.get(paths.hand(pid))) ?? { quests: [], used: [] };
+        if (hand.quests.length >= handSize)
+            return;
+        while (hand.quests.length < handSize) {
+            const q = draw(hand, players, pid);
+            if (!q)
+                break;
+            hand.quests.push(q);
+        }
+        tx.set(paths.hand(pid), hand);
+    });
+}
+/**
+ * Skip a quest. There's no limit, but every skip goes on the feed with a selfie video of the
+ * player saying sorry to Kuya, and counts toward their sorries. Returns the feed event's id.
+ */
+export async function skipWithSorry(store, pid, key, players, media) {
+    const eventId = store.newId();
+    await store.transact(async (tx) => {
+        const game = await tx.get(gamePath);
+        const hand = await tx.get(paths.hand(pid));
+        const me = await tx.get(paths.player(pid));
+        if (!game || !hand || !me)
+            throw new Error('You are not on the island.');
+        if (game.status !== 'playing')
+            throw new Error('The game is not running.');
+        const i = hand.quests.findIndex((q) => q.key === key);
+        if (i < 0)
+            throw new Error('That quest is no longer in your hand.');
+        const quest = hand.quests[i];
+        hand.quests.splice(i, 1);
+        const next = draw(hand, players, pid);
+        if (next)
+            hand.quests.splice(i, 0, next);
+        const event = {
+            byPid: pid,
+            // A skipped secret task stays secret: someone else may still get it.
+            text: quest.secret ? 'a secret task' : quest.text,
+            points: 0,
+            kind: quest.kind,
+            media,
+            at: Date.now(),
+            skipped: true,
+            ...(quest.secret && { secret: true }),
+        };
+        tx.set(paths.hand(pid), hand);
+        tx.update(paths.player(pid), { sorries: (me.sorries ?? 0) + 1 });
+        tx.set(paths.event(eventId), event);
+    });
+    return eventId;
+}
+/**
+ * Claim a finished quest: score it, post it to the feed and draw a replacement.
+ * The media is listed now and its Drive ids are filled in as uploads finish.
+ */
+export async function completeQuest(store, pid, key, players, media, caption) {
+    const eventId = store.newId();
+    await store.transact(async (tx) => {
+        const game = await tx.get(gamePath);
+        const hand = await tx.get(paths.hand(pid));
+        const me = await tx.get(paths.player(pid));
+        if (!game || !hand || !me)
+            throw new Error('You are not on the island.');
+        if (game.status !== 'playing')
+            throw new Error('The game is not running.');
+        const i = hand.quests.findIndex((q) => q.key === key);
+        if (i < 0)
+            throw new Error('That quest is no longer in your hand.');
+        const quest = hand.quests[i];
+        hand.quests.splice(i, 1);
+        const next = draw(hand, players, pid);
+        if (next)
+            hand.quests.splice(i, 0, next);
+        const event = {
+            byPid: pid,
+            text: quest.text,
+            points: quest.points,
+            kind: quest.kind,
+            media,
+            at: Date.now(),
+            ...(quest.secret && { secret: true }),
+            ...(caption && { caption }),
+        };
+        tx.set(paths.hand(pid), hand);
+        tx.update(paths.player(pid), { score: me.score + quest.points });
+        tx.set(paths.event(eventId), event);
+    });
+    return eventId;
+}
+/** Record where an uploaded photo or video ended up in Google Drive. */
+export async function setMediaUploaded(store, eventId, mediaId, fileId, url) {
+    await store.transact(async (tx) => {
+        const ev = await tx.get(paths.event(eventId));
+        if (!ev)
+            return;
+        const media = ev.media.map((m) => (m.id === mediaId ? { ...m, fileId, url } : m));
+        tx.update(paths.event(eventId), { media });
+    });
+}
+/**
+ * Admin only: wipe a test run and go back to the lobby. Points, sorries, hands and the feed reset;
+ * sign-ups and PINs stay. Photos and videos already in Google Drive stay there too.
+ */
+export async function resetGame(store, players, eventIds) {
+    const game = await store.get(gamePath);
+    if (!game)
+        return;
+    const writes = [
+        ...eventIds.map((id) => (tx) => tx.delete(paths.event(id))),
+        ...players.map((p) => (tx) => tx.delete(paths.hand(p.id))),
+        ...players.map((p) => (tx) => tx.update(paths.player(p.id), { score: 0, sorries: 0 })),
+    ];
+    // Firestore allows 500 writes per transaction; stay well under it.
+    for (let i = 0; i < writes.length; i += 100) {
+        await store.transact(async (tx) => writes.slice(i, i + 100).forEach((w) => w(tx)));
+    }
+    // Close the island last: if a step above fails, the game stays as it was and reset can be retried.
+    if (game.status !== 'lobby')
+        await store.update(gamePath, { status: 'lobby' });
+}
+/** Admin only: void a claimed quest (for disputes). */
+export async function undoEvent(store, eventId) {
+    await store.transact(async (tx) => {
+        const ev = await tx.get(paths.event(eventId));
+        if (!ev || ev.undone)
+            return;
+        const p = await tx.get(paths.player(ev.byPid));
+        tx.update(paths.event(eventId), { undone: true });
+        if (p)
+            tx.update(paths.player(ev.byPid), { score: p.score - ev.points });
+    });
+}
+export function ranked(players) {
+    return [...players].sort((a, b) => b.score - a.score || a.joinedAt - b.joinedAt);
+}
+/** Whoever said sorry to Kuya the most, for the end-of-trip award. Null if nobody skipped. */
+export function weakest(players) {
+    const top = [...players].sort((a, b) => (b.sorries ?? 0) - (a.sorries ?? 0) || a.joinedAt - b.joinedAt)[0];
+    return top && (top.sorries ?? 0) > 0 ? top : null;
+}

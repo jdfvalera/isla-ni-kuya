@@ -27,8 +27,12 @@ separate from Safari, so if you signed up in Safari, just log in again from the 
   opens the island when the trip starts (that's when quests are dealt), ends the game on the last
   day, can void a claim, and can remove a player (a duplicate or a stranger). Nobody else sees an
   admin role; Kuya is the game.
+- **Skipping is unlimited, but it costs a sorry video.** To skip a quest, a player records a selfie
+  video saying sorry to Kuya (the app suggests a line). It goes on the feed and into Drive, the
+  scoreboard shows everyone's 🙇 count, and whoever said sorry the most gets *Pinakamahinang
+  nilalang* when the game ends.
 - **Test runs:** the admin can open the island, play a bit, then tap **Reset the game**. That sets
-  everyone back to 0 points and full skips, wipes the feed, and closes the island again. Sign-ups and
+  everyone back to 0 points and 0 sorries, wipes the feed, and closes the island again. Sign-ups and
   PINs stay. Test photos stay in Drive, so delete them there.
 - **Forgot a PIN?** PINs can't be read in the app. In the Firebase console, open Firestore →
   `games/ISLA/pins/<their-name>` and change `pin` to a new 4-digit value.

@@ -78,7 +78,7 @@ export default function Home({ store, onEnter }: { store: Store; onEnter: (pid: 
           <li>When the trip starts, Kuya deals you a hand of quests: island side quests 🗺️, Kuya's tasks 📺 and secret tasks 🤫.</li>
           <li>Pull one off, tap <b>Quest done</b>, add a photo or video, and claim the points.</li>
           <li>Easy quests are 1 point, medium 2, hard 3. Hard ones come up less often.</li>
-          <li>Not feeling one? <b>Skip</b> it. You get 10 skips for the whole trip.</li>
+          <li>Not feeling one? <b>Skip</b> it, as often as you like. But every skip means a selfie video saying sorry to Kuya, and the whole island sees it. 🙇</li>
           <li>Every photo and video lands in one shared Google Drive folder for the group.</li>
         </ol>
       </section>

@@ -23,27 +23,28 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['adminPid', 'status', 'settings', 'createdAt'])
         && request.resource.data.status == 'lobby'
         && request.resource.data.adminPid == getAfter(loginPath()).data.pid
-        && request.resource.data.settings.handSize is int && request.resource.data.settings.handSize <= 6
-        && request.resource.data.settings.skips is int && request.resource.data.settings.skips <= 20;
+        && request.resource.data.settings.handSize is int && request.resource.data.settings.handSize <= 6;
       // The admin opens and ends the island, and can reset it to the lobby after a test run.
       allow update: if isAdmin() && changed().hasOnly(['status', 'startedAt', 'endedAt']);
 
       match /players/{pid} {
         allow read: if signedIn();
         // Signing up: created together with the PIN and this phone's login.
+        // skipsLeft is from before skips were unlimited; older copies of the app still write it.
         allow create: if signedIn()
           && getAfter(loginPath()).data.pid == pid
           && !exists(pinPath(pid)) && existsAfter(pinPath(pid))
-          && request.resource.data.keys().hasOnly(['name', 'score', 'skipsLeft', 'joinedAt'])
+          && request.resource.data.keys().hasOnly(['name', 'score', 'sorries', 'skipsLeft', 'joinedAt'])
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 20
           && request.resource.data.score == 0
-          && request.resource.data.skipsLeft == getAfter(gamePath()).data.settings.skips;
-        allow update: if (isMe(pid) && changed().hasOnly(['score', 'skipsLeft'])
+          && request.resource.data.get('sorries', 0) == 0;
+        // Players score up to 3 points per quest and add one sorry per skip.
+        allow update: if (isMe(pid) && changed().hasOnly(['score', 'sorries', 'skipsLeft'])
               && request.resource.data.score - resource.data.score <= 3
-              && request.resource.data.skipsLeft <= resource.data.skipsLeft)
-          || (isAdmin() && changed().hasOnly(['score', 'skipsLeft'])
-              && request.resource.data.skipsLeft <= get(gamePath()).data.settings.skips);
+              && (request.resource.data.get('sorries', 0) - resource.data.get('sorries', 0)) in [0, 1]
+              && request.resource.data.get('skipsLeft', 0) <= resource.data.get('skipsLeft', 0))
+          || (isAdmin() && changed().hasOnly(['score', 'sorries', 'skipsLeft']));
         allow delete: if isAdmin();
       }
 
@@ -71,7 +72,7 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
 
-      // Finished quests. The player fills in Drive ids as their uploads finish; the admin can void.
+      // Finished and skipped quests. The player fills in Drive ids as their uploads finish; the admin can void.
       match /events/{eventId} {
         allow read: if signedIn();
         allow create: if isMe(request.resource.data.byPid)

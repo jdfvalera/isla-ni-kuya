@@ -11,7 +11,6 @@ export type GameStatus = 'lobby' | 'playing' | 'ended';
 
 export interface Settings {
   handSize: number;
-  skips: number;
 }
 
 export interface Game {
@@ -27,7 +26,8 @@ export interface Game {
 export interface Player {
   name: string;
   score: number;
-  skipsLeft: number;
+  /** Quests skipped. Each skip costs a selfie video saying sorry to Kuya. */
+  sorries?: number;
   joinedAt: number;
 }
 
@@ -69,9 +69,11 @@ export interface DoneEvent {
   media: Media[];
   at: number;
   undone?: boolean;
+  /** A skipped quest: the media is the sorry video, and it scores nothing. */
+  skipped?: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { handSize: 4, skips: 10 };
+export const DEFAULT_SETTINGS: Settings = { handSize: 4 };
 
 const gamePath = `games/${GAME}`;
 export const paths = {
@@ -116,7 +118,7 @@ export async function signUp(store: Store, name: string, pin: string): Promise<s
       tx.set(gamePath, created);
     }
     tx.set(paths.pin(pid), { pin });
-    const player: Player = { name, score: 0, skipsLeft: settings.skips, joinedAt: Date.now() };
+    const player: Player = { name, score: 0, sorries: 0, joinedAt: Date.now() };
     tx.set(paths.player(pid), player);
     const login: Login = { pid, pin };
     tx.set(paths.login(store.uid), login);
@@ -220,20 +222,48 @@ export async function ensureHand(store: Store, pid: string, players: WithId<Play
   });
 }
 
-export async function skipQuest(store: Store, pid: string, key: string, players: WithId<Player>[]) {
+/**
+ * Skip a quest. There's no limit, but every skip goes on the feed with a selfie video of the
+ * player saying sorry to Kuya, and counts toward their sorries. Returns the feed event's id.
+ */
+export async function skipWithSorry(
+  store: Store,
+  pid: string,
+  key: string,
+  players: WithId<Player>[],
+  media: Media[],
+): Promise<string> {
+  const eventId = store.newId();
   await store.transact(async (tx) => {
+    const game = await tx.get<Game>(gamePath);
     const hand = await tx.get<Hand>(paths.hand(pid));
     const me = await tx.get<Player>(paths.player(pid));
-    if (!hand || !me) throw new Error('You are not on the island.');
-    if (me.skipsLeft <= 0) throw new Error('No skips left.');
+    if (!game || !hand || !me) throw new Error('You are not on the island.');
+    if (game.status !== 'playing') throw new Error('The game is not running.');
     const i = hand.quests.findIndex((q) => q.key === key);
-    if (i < 0) return;
+    if (i < 0) throw new Error('That quest is no longer in your hand.');
+    const quest = hand.quests[i];
+
+    hand.quests.splice(i, 1);
     const next = draw(hand, players, pid);
-    if (!next) throw new Error('No quests left to draw.');
-    hand.quests[i] = next;
+    if (next) hand.quests.splice(i, 0, next);
+
+    const event: DoneEvent = {
+      byPid: pid,
+      // A skipped secret task stays secret: someone else may still get it.
+      text: quest.secret ? 'a secret task' : quest.text,
+      points: 0,
+      kind: quest.kind,
+      media,
+      at: Date.now(),
+      skipped: true,
+      ...(quest.secret && { secret: true }),
+    };
     tx.set(paths.hand(pid), hand);
-    tx.update(paths.player(pid), { skipsLeft: me.skipsLeft - 1 });
+    tx.update(paths.player(pid), { sorries: (me.sorries ?? 0) + 1 });
+    tx.set(paths.event(eventId), event);
   });
+  return eventId;
 }
 
 /**
@@ -291,7 +321,7 @@ export async function setMediaUploaded(store: Store, eventId: string, mediaId: s
 }
 
 /**
- * Admin only: wipe a test run and go back to the lobby. Points, skips, hands and the feed reset;
+ * Admin only: wipe a test run and go back to the lobby. Points, sorries, hands and the feed reset;
  * sign-ups and PINs stay. Photos and videos already in Google Drive stay there too.
  */
 export async function resetGame(store: Store, players: WithId<Player>[], eventIds: string[]) {
@@ -300,7 +330,7 @@ export async function resetGame(store: Store, players: WithId<Player>[], eventId
   const writes: ((tx: Tx) => void)[] = [
     ...eventIds.map((id) => (tx: Tx) => tx.delete(paths.event(id))),
     ...players.map((p) => (tx: Tx) => tx.delete(paths.hand(p.id))),
-    ...players.map((p) => (tx: Tx) => tx.update(paths.player(p.id), { score: 0, skipsLeft: game.settings.skips })),
+    ...players.map((p) => (tx: Tx) => tx.update(paths.player(p.id), { score: 0, sorries: 0 })),
   ];
   // Firestore allows 500 writes per transaction; stay well under it.
   for (let i = 0; i < writes.length; i += 100) {
@@ -323,4 +353,10 @@ export async function undoEvent(store: Store, eventId: string) {
 
 export function ranked(players: WithId<Player>[]) {
   return [...players].sort((a, b) => b.score - a.score || a.joinedAt - b.joinedAt);
+}
+
+/** Whoever said sorry to Kuya the most, for the end-of-trip award. Null if nobody skipped. */
+export function weakest(players: WithId<Player>[]) {
+  const top = [...players].sort((a, b) => (b.sorries ?? 0) - (a.sorries ?? 0) || a.joinedAt - b.joinedAt)[0];
+  return top && (top.sorries ?? 0) > 0 ? top : null;
 }
