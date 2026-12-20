@@ -34,6 +34,9 @@ separate from Safari, so if you signed up in Safari, just log in again from the 
   left (or already "Time's up"). When time runs out, the card stays in the hand until the player
   clears it with a sorry video. Side quests and secret tasks have no limit. Change the times in
   `KUYA_DROP_HOURS` and the limits in `KUYA_HOURS` (src/quests.ts).
+- **Secret tasks are harder and worth double:** 2, 4 or 6 points by difficulty (`SECRET_POINTS` in
+  src/quests.ts). If anyone catches on before the player is done, it doesn't count. The rules allow
+  up to 6 points per claim.
 - **Sounds:** short effects made in code (quest done, Kuya's drop, time's up, sorry, new post), with
   a 🔊 switch at the top. On iPhone the silent switch mutes them. There are no push notifications,
   so people only hear a drop while the app is open.

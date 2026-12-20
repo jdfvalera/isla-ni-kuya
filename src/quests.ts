@@ -1,5 +1,6 @@
 // The quest deck. "{target}" is replaced with a random other player when dealt.
-// Points: 1 = easy, 2 = medium, 3 = hard.
+// Level: 1 = easy, 2 = medium, 3 = hard. Points match the level, except secret tasks: they're harder
+// and worth double (see SECRET_POINTS).
 // Kinds: 'quest' = island side quest, 'kuya' = Big Brother-style task. The game itself is Kuya;
 // the players are the island boys and island girls.
 
@@ -9,7 +10,8 @@ export type Proof = 'photo' | 'video';
 export interface QuestTemplate {
   id: string;
   text: string;
-  points: 1 | 2 | 3;
+  level: 1 | 2 | 3;
+  points: number;
   kind: QuestKind;
   /** Suggested proof. Any photo or video is accepted. */
   proof?: Proof;
@@ -138,23 +140,23 @@ const kuyaHard: Entry[] = [
 ];
 
 const secretEasy: Entry[] = [
-  'Secret task: slip "Isla del Fuego" into conversation three times in one hour.',
-  'Secret task: rearrange everyone\'s slippers at the door and see if anyone notices.',
-  'Secret task: get three islanders to say "Kuya" without them knowing why.',
+  'Secret task: slip "Isla del Fuego" into conversation five times in one hour without anyone asking why.',
+  'Secret task: swap {target}\'s slippers with someone else\'s and keep a straight face until they figure it out.',
+  'Secret task: get five islanders to say "Kuya" in one day without them knowing why.',
 ];
 
 const secretMedium: Entry[] = [
-  ['Secret task: convince the group you lost something important, then reveal it after 10 minutes. Film the reveal.', 'video'],
-  'Secret task: get {target} to give you a piggyback ride without saying it is a task.',
-  'Secret task: convince someone you speak fluent Bisaya for a whole minute.',
-  'Secret task: get the group to pose the exact same way in a photo without telling them why.',
-  'Secret task: get someone to buy you a snack without asking for it directly.',
-  ['Secret task: start a slow clap at dinner and get at least two people to join.', 'video'],
+  ['Secret task: convince the whole group you lost your phone, keep it going for 10 minutes, then reveal it. Film the reveal.', 'video'],
+  'Secret task: get {target} to give you a piggyback ride for at least 20 meters without saying it\'s a task.',
+  'Secret task: convince an islander you speak a language you don\'t, and keep it up for three whole minutes.',
+  ['Secret task: get the whole group to pose the exact same way in a photo without telling anyone why.', 'photo'],
+  'Secret task: get three different islanders to buy you something today without ever asking for it.',
+  ['Secret task: start a slow clap at dinner and get everyone at the table to join.', 'video'],
 ];
 
 const secretHard: Entry[] = [
-  'Secret task: invent a fake Siquijor legend and get an islander to believe it.',
-  'Secret task: take a selfie with every islander today without anyone realizing it is a task.',
+  'Secret task: invent a fake Siquijor legend and get two islanders to retell it to someone else.',
+  'Secret task: get a selfie with every islander in one day without anyone realizing it\'s a task.',
 ];
 
 // ── Silly pack: more Kuya's tasks and secret tasks ───────────────────
@@ -203,21 +205,21 @@ const sillyHard: Entry[] = [
 ];
 
 const sillySecretEasy: Entry[] = [
-  'Secret task: hum the same song all day until someone asks you to stop.',
-  'Secret task: answer "Present!" every time someone says your name, until someone notices.',
-  'Secret task: get three islanders to high-five you within five minutes without saying why.',
+  'Secret task: hum the same song all day until two different islanders ask you to stop.',
+  'Secret task: answer "Present!" every time someone says your name, for a whole day, without explaining why.',
+  'Secret task: get five islanders to high-five you within ten minutes without saying why.',
 ];
 
 const sillySecretMedium: Entry[] = [
-  ['Secret task: fake a phone call from Kuya in front of everyone. "Opo… opo… sige po, Kuya."', 'video'],
-  'Secret task: convince someone you saw a white lady at the resort last night.',
-  'Secret task: get someone to sing a fast-food jingle.',
-  'Secret task: move {target}\'s drink a little farther every time they look away, until they notice.',
+  ['Secret task: fake a phone call from Kuya in front of everyone and keep it going for a full minute. "Opo… opo… sige po, Kuya."', 'video'],
+  'Secret task: convince two islanders you saw a white lady at the resort last night, and get one of them to tell someone else.',
+  ['Secret task: get three islanders to sing a fast-food jingle together.', 'video'],
+  'Secret task: move {target}\'s drink a little farther every time they look away, at least five times, before they notice.',
 ];
 
 const sillySecretHard: Entry[] = [
-  'Secret task: convince the group a celebrity is staying at your resort, and get someone to go look.',
-  ['Secret task: get someone to say "Kuya, sorry po" on camera without telling them why.', 'video'],
+  'Secret task: convince the group a celebrity is staying at your resort, and get at least two people to go look.',
+  ['Secret task: get three different islanders to say "Kuya, sorry po" on camera without telling them why.', 'video'],
 ];
 
 /** Skipping a quest costs a selfie video saying sorry to Kuya. The app suggests one of these. */
@@ -231,6 +233,9 @@ export const SORRY_LINES = [
   'Kuya, sorry. Hindi ako karapat-dapat sa isla mo.',
   'Kuya, nagmamakaawa ako. Huwag mo akong i-evict.',
 ];
+
+/** Points for a secret task, by level: double a regular quest's, because they're harder. */
+export const SECRET_POINTS: Record<1 | 2 | 3, number> = { 1: 2, 2: 4, 3: 6 };
 
 /** Chance of each difficulty when a quest is dealt. */
 export const DIFFICULTY_ODDS: Record<1 | 2 | 3, number> = { 1: 0.5, 2: 0.35, 3: 0.15 };
@@ -249,10 +254,11 @@ export const KUYA_DROP_HOURS = [10, 15, 20];
 export const KUYA_HOURS: Record<1 | 2 | 3, number> = { 1: 2, 2: 4, 3: 8 };
 
 let n = 0;
-const make = (entries: Entry[], points: 1 | 2 | 3, kind: QuestKind, secret = false): QuestTemplate[] =>
+const make = (entries: Entry[], level: 1 | 2 | 3, kind: QuestKind, secret = false): QuestTemplate[] =>
   entries.map((e) => {
     const [text, proof] = typeof e === 'string' ? [e, undefined] : e;
-    return { id: `q${++n}`, text, points, kind, ...(proof && { proof }), ...(secret && { secret }) };
+    const points = secret ? SECRET_POINTS[level] : level;
+    return { id: `q${++n}`, text, level, points, kind, ...(proof && { proof }), ...(secret && { secret }) };
   });
 
 // Append new packs at the end so existing quest ids stay stable.

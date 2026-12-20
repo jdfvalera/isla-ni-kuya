@@ -77,7 +77,7 @@ export default function Home({ store, onEnter }: { store: Store; onEnter: (pid: 
         <h2>How to play</h2>
         <ol>
           <li>Every island boy and island girl signs up once with a name and PIN.</li>
-          <li>When the trip starts, Kuya deals you a hand of quests: island side quests 🗺️, Kuya's tasks 📺 and secret tasks 🤫.</li>
+          <li>When the trip starts, Kuya deals you a hand of island side quests 🗺️ and secret tasks 🤫. Secret tasks are harder and worth double, but if anyone catches on before you're done, it doesn't count.</li>
           <li>Pull one off, tap <b>Quest done</b>, add a photo or video, and claim the points.</li>
           <li>Easy quests are 1 point, medium 2, hard 3. Hard ones come up less often.</li>
           <li>Kuya deals everyone a task at 10 AM, 3 PM and 8 PM. You get 2 hours for easy ones, 4 for medium, 8 for hard. Run out of time and you owe Kuya a sorry. ⏳</li>

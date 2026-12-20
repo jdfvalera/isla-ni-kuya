@@ -222,7 +222,7 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin, now
             const late = isLate(q, now);
             if (late) {
               return (
-                <article key={q.key} className={`quest p${q.points} ${q.kind} late`}>
+                <article key={q.key} className={`quest p${q.level ?? q.points} ${q.kind} late`}>
                   <div className="quest-head">
                     <span className="kind">⏰ Time's up</span>
                     <span className="pts">{q.points} pt{q.points > 1 ? 's' : ''}</span>
@@ -235,7 +235,7 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin, now
             }
             const left = q.dueAt ? q.dueAt - now : 0;
             return (
-              <article key={q.key} className={`quest p${q.points} ${q.kind}${q.secret ? ' secret' : ''}`}>
+              <article key={q.key} className={`quest p${q.level ?? q.points} ${q.kind}${q.secret ? ' secret' : ''}`}>
                 <div className="quest-head">
                   <span className="kind">{kindLabel(q)}</span>
                   <span className="pts">{q.points} pt{q.points > 1 ? 's' : ''}</span>
@@ -246,6 +246,9 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin, now
                   <button className="link reveal" onClick={() => toggleReveal(q.key)}>
                     {hidden ? 'Tap to reveal (keep it secret!)' : 'Hide'}
                   </button>
+                )}
+                {q.secret && !hidden && (
+                  <div className="proof muted small">🤫 Worth double. If anyone catches on before you're done, it doesn't count.</div>
                 )}
                 {q.proof && <div className="proof muted small">{q.proof === 'video' ? '🎥 Video proof' : '📷 Photo proof'}</div>}
                 <div className="row">

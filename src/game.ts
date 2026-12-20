@@ -41,6 +41,8 @@ export interface Quest {
   templateId: string;
   text: string;
   points: number;
+  /** 1 easy, 2 medium, 3 hard. Missing on cards dealt before secret tasks were worth double. */
+  level?: 1 | 2 | 3;
   kind: QuestKind;
   proof?: Proof;
   secret?: boolean;
@@ -216,22 +218,22 @@ function draw(hand: Hand, players: WithId<Player>[], me: string, drop?: number):
     && !inHand.has(q.id) && (others.length > 0 || !q.text.includes('{target}'));
 
   // Unseen quests per difficulty; a difficulty whose deck is used up gets reshuffled.
-  const levels = ([1, 2, 3] as const).map((points) => {
-    const pool = QUESTS.filter((q) => q.points === points && usable(q));
+  const levels = ([1, 2, 3] as const).map((level) => {
+    const pool = QUESTS.filter((q) => q.level === level && usable(q));
     let fresh = pool.filter((q) => !hand.used.includes(q.id));
     if (fresh.length === 0 && pool.length > 0) {
       const ids = new Set(pool.map((q) => q.id));
       hand.used = hand.used.filter((id) => !ids.has(id));
       fresh = pool;
     }
-    return { points, fresh };
+    return { level, fresh };
   }).filter((l) => l.fresh.length > 0);
   if (levels.length === 0) return null;
 
   // Pick a difficulty by its odds, then a random quest within it.
-  const total = levels.reduce((sum, l) => sum + DIFFICULTY_ODDS[l.points], 0);
+  const total = levels.reduce((sum, l) => sum + DIFFICULTY_ODDS[l.level], 0);
   let r = Math.random() * total;
-  const level = levels.find((l) => (r -= DIFFICULTY_ODDS[l.points]) < 0) ?? levels[levels.length - 1];
+  const level = levels.find((l) => (r -= DIFFICULTY_ODDS[l.level]) < 0) ?? levels[levels.length - 1];
   const t = level.fresh[Math.floor(Math.random() * level.fresh.length)];
 
   hand.used.push(t.id);
@@ -241,10 +243,11 @@ function draw(hand: Hand, players: WithId<Player>[], me: string, drop?: number):
     templateId: t.id,
     text: t.text,
     points: t.points,
+    level: t.level,
     kind: t.kind,
     ...(t.proof && { proof: t.proof }),
     ...(t.secret && { secret: true }),
-    ...(drop !== undefined && { drop, dueAt: drop + KUYA_HOURS[t.points] * HOUR }),
+    ...(drop !== undefined && { drop, dueAt: drop + KUYA_HOURS[t.level] * HOUR }),
   };
   if (t.text.includes('{target}')) {
     const target = others[Math.floor(Math.random() * others.length)];

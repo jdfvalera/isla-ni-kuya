@@ -39,9 +39,9 @@ service cloud.firestore {
           && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 20
           && request.resource.data.score == 0
           && request.resource.data.get('sorries', 0) == 0;
-        // Players score up to 3 points per quest and add one sorry per skip.
+        // Players score up to 6 points per quest (a hard secret task) and add one sorry per skip.
         allow update: if (isMe(pid) && changed().hasOnly(['score', 'sorries', 'skipsLeft'])
-              && request.resource.data.score - resource.data.score <= 3
+              && request.resource.data.score - resource.data.score <= 6
               && (request.resource.data.get('sorries', 0) - resource.data.get('sorries', 0)) in [0, 1]
               && request.resource.data.get('skipsLeft', 0) <= resource.data.get('skipsLeft', 0))
           || (isAdmin() && changed().hasOnly(['score', 'sorries', 'skipsLeft']));
@@ -77,7 +77,7 @@ service cloud.firestore {
         allow read: if signedIn();
         allow create: if isMe(request.resource.data.byPid)
           && get(gamePath()).data.status == 'playing'
-          && request.resource.data.points <= 3
+          && request.resource.data.points <= 6
           && request.resource.data.media is list && request.resource.data.media.size() <= 10;
         allow update: if (isAdmin() && changed().hasOnly(['undone']))
           || (isMe(resource.data.byPid) && changed().hasOnly(['media'])
