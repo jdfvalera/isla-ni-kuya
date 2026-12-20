@@ -51,7 +51,8 @@ Use a **new** Firebase project, not Sly's: these rules differ, and publishing th
 2. **Build → Authentication → Get started → Sign-in method → Anonymous → Enable.**
 3. **Build → Firestore Database → Create database** (production mode; `asia-southeast1` is closest).
 4. In Firestore **Rules**, paste the contents of [`firestore.rules`](firestore.rules) and **Publish**.
-   Do this again whenever `firestore.rules` changes (`pbcopy < firestore.rules` copies it on a Mac).
+   Do this again whenever `firestore.rules` changes, or publish from the terminal after a one-time
+   `npx firebase-tools@13 login`: `npx firebase-tools@13 deploy --only firestore:rules`.
 5. **Project settings → General → Your apps → Web (`</>`)**: register an app and copy the config values.
 6. **Authentication → Settings → Authorized domains**: add `<your-github-user>.github.io`.
 
