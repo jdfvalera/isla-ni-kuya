@@ -27,9 +27,19 @@ separate from Safari, so if you signed up in Safari, just log in again from the 
   opens the island when the trip starts (that's when quests are dealt), ends the game on the last
   day, can void a claim, and can remove a player (a duplicate or a stranger). Nobody else sees an
   admin role; Kuya is the game.
-- **Kuya's tasks are timed:** 2 hours for easy ones, 4 for medium, 8 for hard, counted from when the
-  card is dealt, day and night. When time runs out, the card turns into "Time's up" and stays in the
-  hand until the player clears it with a sorry video. Side quests and secret tasks have no limit.
+- **Kuya deals his tasks at 10 AM, 3 PM and 8 PM** (Manila time) every day the island is open:
+  each islander gets their own random Kuya's task on top of their 4 side quests. The deadline counts
+  from the drop time, not from when someone opens the app: 2 hours for easy ones, 4 for medium, 8 for
+  hard, day and night. Someone who opens the app late gets every drop they missed, with less time
+  left (or already "Time's up"). When time runs out, the card stays in the hand until the player
+  clears it with a sorry video. Side quests and secret tasks have no limit. Change the times in
+  `KUYA_DROP_HOURS` and the limits in `KUYA_HOURS` (src/quests.ts).
+- **Sounds:** short effects made in code (quest done, Kuya's drop, time's up, sorry, new post), with
+  a 🔊 switch at the top. On iPhone the silent switch mutes them. There are no push notifications,
+  so people only hear a drop while the app is open.
+- **Background music** is optional. Put an MP3 at `src/assets/bgm-<name>.mp3` and a 🎵 switch
+  appears. Those files are gitignored on purpose: only commit a track whose license allows hosting
+  it on a public website (this repo and the site are public), then remove the line from .gitignore.
 - **Skipping is unlimited, but it costs a sorry video.** To skip a quest, a player records a selfie
   video saying sorry to Kuya (the app suggests a line). It goes on the feed and into Drive, the
   scoreboard shows everyone's 🙇 count, and whoever said sorry the most gets *Pinakamahinang

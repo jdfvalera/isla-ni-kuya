@@ -236,8 +236,14 @@ export const SORRY_LINES = [
 export const DIFFICULTY_ODDS: Record<1 | 2 | 3, number> = { 1: 0.5, 2: 0.35, 3: 0.15 };
 
 /**
- * Hours to finish a Kuya's task once it's dealt, by difficulty. The clock runs day and night.
- * When it runs out, the card stays until the player clears it with a sorry video.
+ * Kuya's tasks aren't in the regular hand. Kuya deals each islander one at these hours every day
+ * the island is open (Manila time, earliest first), whether or not their app is open.
+ */
+export const KUYA_DROP_HOURS = [10, 15, 20];
+
+/**
+ * Hours to finish a Kuya's task, counted from the drop time, by difficulty. The clock runs day and
+ * night. When it runs out, the card stays until the player clears it with a sorry video.
  * Side quests and secret tasks have no time limit.
  */
 export const KUYA_HOURS: Record<1 | 2 | 3, number> = { 1: 2, 2: 4, 3: 8 };

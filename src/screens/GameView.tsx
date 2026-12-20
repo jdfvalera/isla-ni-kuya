@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Store, WithId } from '../backend';
-import { DIFFICULTY_ODDS, KUYA_HOURS, SORRY_LINES } from '../quests';
+import AudioToggles from '../AudioToggles';
+import { DIFFICULTY_ODDS, KUYA_DROP_HOURS, KUYA_HOURS, SORRY_LINES } from '../quests';
+import { play } from '../sounds';
 import {
-  completeQuest, endGame, ensureHand, GAME, isLate, logOut, paths, ranked, removePlayer, resetGame, skipWithSorry,
-  startGame, undoEvent, weakest, type DoneEvent, type Game, type Hand, type Media, type Player, type Quest,
+  completeQuest, endGame, ensureHand, GAME, isLate, logOut, needsDeal, nextDrop, paths, ranked, removePlayer, resetGame,
+  skipWithSorry, startGame, undoEvent, weakest,
+  type DoneEvent, type Game, type GameStatus, type Hand, type Media, type Player, type Quest,
 } from '../game';
 import {
   driveThumb, enqueue, gameFolderUrl, localPreview, MAX_BYTES, retry, uploadsEnabled, useUploads, type UploadState,
@@ -32,14 +35,16 @@ export default function GameView({ store, pid, onLogOut }: Props) {
   // Points or feed left over from a test run while the island is closed: offer the reset again.
   const leftovers = !!game && (events.length > 0 || players.some((p) => p.score !== 0 || (p.sorries ?? 0) !== 0));
 
-  // Deal my hand once the game is running.
+  // Deal my hand once the game is running, and Kuya's tasks when a drop time comes.
+  const now = useNow(30_000);
   const dealing = useRef(false);
   useEffect(() => {
-    if (game?.status !== 'playing' || !me || dealing.current) return;
-    if (hand && hand.quests.length >= game.settings.handSize) return;
+    if (game?.status !== 'playing' || !me || dealing.current || !needsDeal(hand, game, now)) return;
     dealing.current = true;
-    ensureHand(store, pid, players, game.settings.handSize).finally(() => (dealing.current = false));
-  }, [game?.status, game?.settings.handSize, me, hand, players, store, pid]);
+    ensureHand(store, pid, players, game).finally(() => (dealing.current = false));
+  }, [game, me, hand, players, store, pid, now]);
+
+  useGameSounds(game?.status, events, hand, pid, now);
 
   const leave = async () => {
     if (!confirm('Log out on this phone? You can log back in with your name and PIN.')) return;
@@ -61,11 +66,14 @@ export default function GameView({ store, pid, onLogOut }: Props) {
     <main className="page">
       <header className="topbar">
         <b className="brand">🏝️ Isla ni Kuya</b>
-        <div className="me">{me.name} · <b>{me.score}</b> pts</div>
+        <div className="row">
+          <span className="me">{me.name} · <b>{me.score}</b> pts</span>
+          <AudioToggles />
+        </div>
       </header>
 
       {game.status === 'lobby' && <Lobby {...{ store, game, players, pid, isAdmin }} />}
-      {game.status === 'playing' && <Play {...{ store, pid, game, players, me, hand, events, names, isAdmin }} />}
+      {game.status === 'playing' && <Play {...{ store, pid, game, players, me, hand, events, names, isAdmin, now }} />}
       {game.status === 'ended' && <Ended {...{ store, players, events, names, pid }} />}
       {isAdmin && (game.status !== 'lobby' || leftovers) && <ResetLink store={store} players={players} events={events} />}
 
@@ -91,9 +99,9 @@ function Lobby({ store, game, players, pid, isAdmin }: {
         <div className="logo">🏝️</div>
         <h2 className="lobby-title">Kuya opens the island when the trip starts.</h2>
         <p className="muted small">
-          You'll get {game.settings.handSize} quests at a time. Kuya's tasks have a time limit ({kuyaHours}). Skip
-          anything you don't want, but every skip, or every Kuya's task you run out of time on, means a selfie video
-          saying sorry to Kuya, and everyone sees it.
+          You'll get {game.settings.handSize} side quests at a time. Kuya also deals each of you a task at {dropTimes}
+          every day, and you have {kuyaHours} to finish it. Skip anything you don't want, but every skip, or every
+          Kuya's task you run out of time on, means a selfie video saying sorry to Kuya, and everyone sees it.
         </p>
         <button onClick={share}>{copied ? 'Link copied!' : 'Invite the others'}</button>
       </div>
@@ -162,9 +170,9 @@ function Roster({ store, players, pid, isAdmin, adminPid, scores = false }: {
 const seenKey = `sq:seen:${GAME}`;
 const loadSeen = () => { try { return Number(localStorage.getItem(seenKey)) || 0; } catch { return 0; } };
 
-function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
+function Play({ store, pid, game, players, me, hand, events, names, isAdmin, now }: {
   store: Store; pid: string; game: Game; players: WithId<Player>[]; me: WithId<Player>; hand: Hand | null;
-  events: WithId<DoneEvent>[]; names: Record<string, string>; isAdmin: boolean;
+  events: WithId<DoneEvent>[]; names: Record<string, string>; isAdmin: boolean; now: number;
 }) {
   const [tab, setTab] = useState<'quests' | 'scores' | 'feed'>('quests');
   const [finishing, setFinishing] = useState<Quest | null>(null);
@@ -172,7 +180,9 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [seen, setSeen] = useState(loadSeen);
-  const now = useNow(30_000);
+  // Kuya's tasks first, soonest deadline first; then the regular hand in dealt order.
+  const cards = useMemo(() => [...(hand?.quests ?? [])].sort((a, b) =>
+    (a.drop === undefined ? 1 : 0) - (b.drop === undefined ? 1 : 0) || (a.dueAt ?? 0) - (b.dueAt ?? 0)), [hand]);
 
   // Unread feed items: quests others finished since I last opened the feed.
   const unread = events.filter((e) => !e.undone && e.byPid !== pid && e.at > seen).length;
@@ -202,11 +212,12 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
 
       {tab === 'quests' && (
         <>
+          <p className="next-drop">📺 Kuya's next task: <b>{dropLabel(nextDrop(now), now)}</b></p>
           <p className="muted small">
             Odds: {pct(1)} easy · {pct(2)} medium · {pct(3)} hard · Kuya's tasks: {kuyaHours} · Skipping costs a sorry video 🙇
           </p>
           {!hand && <div className="spinner" />}
-          {hand?.quests.map((q) => {
+          {cards.map((q) => {
             const hidden = q.secret && !revealed.has(q.key);
             const late = isLate(q, now);
             if (late) {
@@ -268,6 +279,7 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
           onClaim={async (files, caption) => {
             const media: Media[] = files.map((f) => ({ id: store.newId(), kind: isVideo(f) ? 'video' : 'image' }));
             const eventId = await completeQuest(store, pid, finishing.key, players, media, caption);
+            play('done');
             await enqueue(files.map((file, i) => ({
               id: media[i].id, code: GAME, eventId, uid: store.uid, player: me.name, quest: finishing.text,
               points: finishing.points, file, name: file.name, type: file.type, size: file.size,
@@ -287,6 +299,7 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
             const media: Media[] = video ? [{ id: store.newId(), kind: 'video' }] : [];
             const late = isLate(skipping);
             const eventId = await skipWithSorry(store, pid, skipping.key, players, media);
+            play('sorry');
             if (video) {
               await enqueue([{
                 id: media[0].id, code: GAME, eventId, uid: store.uid, player: me.name,
@@ -305,6 +318,54 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
 
 const pct = (p: 1 | 2 | 3) => `${Math.round(DIFFICULTY_ODDS[p] * 100)}%`;
 const kuyaHours = `${KUYA_HOURS[1]}h easy, ${KUYA_HOURS[2]}h medium, ${KUYA_HOURS[3]}h hard`;
+const hourLabel = (h: number) => (h === 12 ? '12 NN' : `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`);
+const dropTimes = KUYA_DROP_HOURS.map(hourLabel).join(', ').replace(/, ([^,]*)$/, ' and $1');
+
+/** "3:00 PM" today, or "tomorrow 10:00 AM", in Manila time. */
+function dropLabel(t: number, now: number) {
+  const opts = { timeZone: 'Asia/Manila' } as const;
+  const time = new Date(t).toLocaleTimeString('en-US', { ...opts, hour: 'numeric', minute: '2-digit' });
+  const day = (x: number) => new Date(x).toLocaleDateString('en-US', opts);
+  return day(t) === day(now) ? time : `tomorrow ${time}`;
+}
+
+/**
+ * Sounds for things that happen while the app is open: the island opening or closing, Kuya
+ * dealing a task, a Kuya's task running out of time, and other people's posts.
+ */
+function useGameSounds(status: GameStatus | undefined, events: WithId<DoneEvent>[], hand: Hand | null, pid: string, now: number) {
+  const since = useRef(Date.now());
+  const last = useRef<{ status?: GameStatus; events: Set<string>; cards?: Set<string>; late: Set<string> }>(
+    { events: new Set(), late: new Set() });
+
+  useEffect(() => {
+    const p = last.current;
+    if (p.status && status && status !== p.status && status !== 'lobby') play('fanfare');
+    p.status = status;
+  }, [status]);
+
+  useEffect(() => {
+    const p = last.current;
+    const fresh = events.filter((e) => !p.events.has(e.id) && e.byPid !== pid && e.at > since.current);
+    events.forEach((e) => p.events.add(e.id));
+    if (fresh.some((e) => e.skipped)) play('sorry');
+    else if (fresh.length > 0) play('feed');
+  }, [events, pid]);
+
+  useEffect(() => {
+    if (!hand) return;
+    const p = last.current;
+    const late = hand.quests.filter((q) => isLate(q, now)).map((q) => q.key);
+    if (p.cards) {
+      const dealt = hand.quests.filter((q) => q.drop !== undefined && !p.cards!.has(q.key));
+      const runOut = late.filter((k) => p.cards!.has(k) && !p.late.has(k));
+      if (dealt.some((q) => !isLate(q, now))) play('kuya');
+      else if (runOut.length > 0 || dealt.length > 0) play('late');
+    }
+    p.cards = new Set(hand.quests.map((q) => q.key));
+    p.late = new Set(late);
+  }, [hand, now]);
+}
 
 /** The current time, refreshed every `ms`, for countdowns. */
 function useNow(ms: number) {

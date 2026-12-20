@@ -1,5 +1,5 @@
 import type { Store, Tx, WithId } from './backend';
-import { DIFFICULTY_ODDS, KUYA_HOURS, QUESTS, type Proof, type QuestKind, type QuestTemplate } from './quests';
+import { DIFFICULTY_ODDS, KUYA_DROP_HOURS, KUYA_HOURS, QUESTS, type Proof, type QuestKind, type QuestTemplate } from './quests';
 
 // One game for the whole group. Players sign up with a name and a 4-digit PIN. Each phone's
 // anonymous sign-in is linked to a player by a login doc, which security rules only accept with
@@ -44,6 +44,8 @@ export interface Quest {
   kind: QuestKind;
   proof?: Proof;
   secret?: boolean;
+  /** Kuya's tasks only: the drop time Kuya dealt it at. Cards without it are the regular hand. */
+  drop?: number;
   /** Kuya's tasks only: when time runs out. After that the card can only be cleared with a sorry. */
   dueAt?: number;
 }
@@ -54,6 +56,38 @@ export const isLate = (q: Quest, now = Date.now()) => !!q.dueAt && now > q.dueAt
 export interface Hand {
   quests: Quest[];
   used: string[]; // template ids already dealt to this player
+  /** The latest Kuya's drop dealt to this player. */
+  lastDrop?: number;
+}
+
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
+const MANILA = 8 * HOUR; // UTC+8 all year, no daylight saving
+/** Missed drops dealt at once, at most (only matters if a phone stays away for days). */
+const MAX_MISSED = 9;
+
+/** Kuya's drop times after `after`, up to and including `upTo`. */
+export function dropsBetween(after: number, upTo: number): number[] {
+  const out: number[] = [];
+  const midnight = Math.floor((after + MANILA) / DAY) * DAY - MANILA; // Manila midnight on or before `after`
+  for (let day = midnight; day <= upTo; day += DAY) {
+    for (const h of KUYA_DROP_HOURS) {
+      const t = day + h * HOUR;
+      if (t > after && t <= upTo) out.push(t);
+    }
+  }
+  return out;
+}
+
+/** When Kuya deals next. */
+export const nextDrop = (now: number) => dropsBetween(now, now + 2 * DAY)[0];
+
+const regularCount = (hand: Hand) => hand.quests.filter((q) => q.drop === undefined).length;
+
+/** Whether this player's hand needs topping up or has a Kuya's drop waiting. */
+export function needsDeal(hand: Hand | null, game: Game, now = Date.now()) {
+  if (!hand || regularCount(hand) < game.settings.handSize) return true;
+  return dropsBetween(hand.lastDrop ?? game.startedAt ?? now, now).length > 0;
 }
 
 /** A photo or video attached to a finished quest. fileId is set once it reaches Google Drive. */
@@ -173,10 +207,13 @@ export async function removePlayer(store: Store, pid: string) {
   });
 }
 
-function draw(hand: Hand, players: WithId<Player>[], me: string): Quest | null {
+/** Draw a card for the regular hand, or a Kuya's task for the drop at `drop`. */
+function draw(hand: Hand, players: WithId<Player>[], me: string, drop?: number): Quest | null {
   const others = players.filter((p) => p.id !== me);
   const inHand = new Set(hand.quests.map((q) => q.templateId));
-  const usable = (q: QuestTemplate) => !inHand.has(q.id) && (others.length > 0 || !q.text.includes('{target}'));
+  const kuyaOnly = drop !== undefined;
+  const usable = (q: QuestTemplate) => kuyaOnly === (q.kind === 'kuya' && !q.secret)
+    && !inHand.has(q.id) && (others.length > 0 || !q.text.includes('{target}'));
 
   // Unseen quests per difficulty; a difficulty whose deck is used up gets reshuffled.
   const levels = ([1, 2, 3] as const).map((points) => {
@@ -207,7 +244,7 @@ function draw(hand: Hand, players: WithId<Player>[], me: string): Quest | null {
     kind: t.kind,
     ...(t.proof && { proof: t.proof }),
     ...(t.secret && { secret: true }),
-    ...(t.kind === 'kuya' && !t.secret && { dueAt: Date.now() + KUYA_HOURS[t.points] * 3600_000 }),
+    ...(drop !== undefined && { drop, dueAt: drop + KUYA_HOURS[t.points] * HOUR }),
   };
   if (t.text.includes('{target}')) {
     const target = others[Math.floor(Math.random() * others.length)];
@@ -216,17 +253,37 @@ function draw(hand: Hand, players: WithId<Player>[], me: string): Quest | null {
   return quest;
 }
 
-/** Deal a starting hand, or top it up after the hand size changed. Safe to call repeatedly. */
-export async function ensureHand(store: Store, pid: string, players: WithId<Player>[], handSize: number) {
+/**
+ * Deal a starting hand or top it up, and deal any Kuya's tasks dropped since the last one this
+ * player got. Their deadlines count from the drop time, so a late opener has less time left.
+ * Safe to call repeatedly.
+ */
+export async function ensureHand(
+  store: Store,
+  pid: string,
+  players: WithId<Player>[],
+  game: Pick<Game, 'settings' | 'startedAt'>,
+  now = Date.now(),
+) {
   await store.transact(async (tx) => {
     const hand = (await tx.get<Hand>(paths.hand(pid))) ?? { quests: [], used: [] };
-    if (hand.quests.length >= handSize) return;
-    while (hand.quests.length < handSize) {
+    let changed = false;
+    while (regularCount(hand) < game.settings.handSize) {
       const q = draw(hand, players, pid);
       if (!q) break;
       hand.quests.push(q);
+      changed = true;
     }
-    tx.set(paths.hand(pid), hand);
+    const drops = dropsBetween(hand.lastDrop ?? game.startedAt ?? now, now);
+    for (const drop of drops.slice(-MAX_MISSED)) {
+      const q = draw(hand, players, pid, drop);
+      if (q) hand.quests.push(q);
+    }
+    if (drops.length > 0) {
+      hand.lastDrop = drops[drops.length - 1];
+      changed = true;
+    }
+    if (changed) tx.set(paths.hand(pid), hand);
   });
 }
 
@@ -254,7 +311,7 @@ export async function skipWithSorry(
     const quest = hand.quests[i];
 
     hand.quests.splice(i, 1);
-    const next = draw(hand, players, pid);
+    const next = quest.drop === undefined ? draw(hand, players, pid) : null;
     if (next) hand.quests.splice(i, 0, next);
 
     const event: DoneEvent = {
@@ -301,7 +358,8 @@ export async function completeQuest(
     if (isLate(quest)) throw new Error("Time's up on that one. Say sorry to Kuya to clear it.");
 
     hand.quests.splice(i, 1);
-    const next = draw(hand, players, pid);
+    // Regular cards are replaced right away; Kuya's tasks only come at drop times.
+    const next = quest.drop === undefined ? draw(hand, players, pid) : null;
     if (next) hand.quests.splice(i, 0, next);
 
     const event: DoneEvent = {

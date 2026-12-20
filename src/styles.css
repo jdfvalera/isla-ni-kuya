@@ -147,3 +147,10 @@ button.link.danger-link { color: var(--bad); margin-top: 0.6em; }
 .quest.late { border-left-color: var(--bad); }
 .quest.late p { text-decoration: line-through; opacity: 0.6; }
 .quest.late .kind { color: var(--bad); }
+
+/* Sound and music switches, and Kuya's next drop. */
+.audio-toggles { display: inline-flex; gap: 2px; margin-left: 6px; }
+.icon-btn { background: none; padding: 0.25em 0.35em; font-size: 1.05rem; line-height: 1; }
+.icon-btn.off { opacity: 0.35; filter: grayscale(1); }
+.corner { display: flex; justify-content: flex-end; }
+.next-drop { margin: 0.2em 0 0.1em; color: var(--kuya); font-size: 0.9rem; }
