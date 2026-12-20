@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#14203d"/>
+      <stop offset="0.45" stop-color="#5b2f63"/>
+      <stop offset="0.66" stop-color="#ff7a45"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe9a3"/>
+      <stop offset="1" stop-color="#ff9a3d"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0f5566"/>
+      <stop offset="1" stop-color="#091d29"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#fff7b8" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#fff7b8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <circle cx="236" cy="322" r="104" fill="url(#sun)"/>
+  <path d="M0 324 Q70 292 158 324 Z" fill="#0a1824"/>
+  <rect y="322" width="512" height="190" fill="url(#sea)"/>
+  <rect x="166" y="346" width="140" height="10" rx="5" fill="#ffb35c" opacity=".85"/>
+  <rect x="186" y="374" width="100" height="9" rx="4.5" fill="#ffb35c" opacity=".6"/>
+  <rect x="206" y="400" width="60" height="8" rx="4" fill="#ffb35c" opacity=".4"/>
+  <g fill="#0a1824">
+    <path d="M380 324 C384 282 392 240 404 200" stroke="#0a1824" stroke-width="13" stroke-linecap="round" fill="none"/>
+    <path d="M404 200 Q366 170 318 190 Q364 186 404 200 Z"/>
+    <path d="M404 200 Q384 154 340 146 Q380 168 404 200 Z"/>
+    <path d="M404 200 Q422 150 466 146 Q428 164 404 200 Z"/>
+    <path d="M404 200 Q446 176 490 198 Q446 190 404 200 Z"/>
+    <path d="M404 200 Q440 210 462 250 Q430 218 404 200 Z"/>
+    <path d="M404 200 Q370 214 352 252 Q378 220 404 200 Z"/>
+    <path d="M318 324 Q392 296 466 324 Z"/>
+  </g>
+  <g>
+    <circle cx="104" cy="120" r="20" fill="url(#glow)"/><circle cx="104" cy="120" r="5" fill="#fff7b8"/>
+    <circle cx="170" cy="78" r="15" fill="url(#glow)"/><circle cx="170" cy="78" r="4" fill="#fff7b8"/>
+    <circle cx="66" cy="196" r="14" fill="url(#glow)"/><circle cx="66" cy="196" r="3.5" fill="#fff7b8"/>
+    <circle cx="250" cy="130" r="13" fill="url(#glow)"/><circle cx="250" cy="130" r="3.5" fill="#fff7b8"/>
+  </g>
+</svg>

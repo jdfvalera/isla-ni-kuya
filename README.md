@@ -1,0 +1,98 @@
+# 🏝️ Isla ni Kuya
+
+A quest game for the Siquijor trip. Kuya is the game; we're the island boys and island girls.
+Everyone joins on their phone with a game code and Kuya deals them a hand of quests: island side
+quests ("Swing from the rope at Cambugahay Falls"), Kuya's tasks in the style of Pinoy Big Brother
+("Confession room: rate the trip so far"), and secret tasks. Finish one, tap **Quest done**, attach
+a photo or video, and claim the points. Every photo and video is saved to one shared Google Drive
+folder, so the group's trip media ends up in one place.
+
+It's a web app that installs to the Home Screen (a PWA). That's free, needs no App Store, and works
+on iPhone and Android. Hosting is GitHub Pages, game state is Firebase (anonymous sign-in +
+Firestore), and uploads go to Google Drive through a small Apps Script that runs as you.
+
+## Install it on your phone
+
+**Install first, then join.** On iPhone the Home Screen app keeps its own sign-in, separate from
+Safari, so joining in Safari and then installing makes you a new player.
+
+- **iPhone:** open the link in **Safari** → Share → **Add to Home Screen** → open it from the icon.
+- **Android:** open the link in Chrome → **Install app** (or ⋮ → Add to Home screen).
+
+## Play modes
+
+- **Online** (Firebase configured): players on different phones share a game.
+- **Local** (no Firebase config): each browser tab is a player and data stays in that browser.
+  Good for trying it out and for development.
+- **Uploads** turn on when `VITE_UPLOAD_URL` is set. Without it, quests are claimed on the honor system.
+
+## Setup
+
+### 1. Firebase (game state), ~5 minutes
+
+Use a **new** Firebase project, not Sly's: these rules differ, and publishing them there would break Sly.
+
+1. Go to <https://console.firebase.google.com> and **Create a project** (Analytics isn't needed). The free Spark plan is enough.
+2. **Build → Authentication → Get started → Sign-in method → Anonymous → Enable.**
+3. **Build → Firestore Database → Create database** (production mode; `asia-southeast1` is closest).
+4. In Firestore **Rules**, paste the contents of [`firestore.rules`](firestore.rules) and **Publish**.
+5. **Project settings → General → Your apps → Web (`</>`)**: register an app and copy the config values.
+6. **Authentication → Settings → Authorized domains**: add `<your-github-user>.github.io`.
+
+The Firebase web config is not a secret. Access is controlled by `firestore.rules`.
+
+### 2. Google Drive uploads, ~10 minutes
+
+Uploads are saved in **your** Google Drive, laid out like this:
+
+```
+Isla ni Kuya/
+  Game ABCD/
+    Ana/
+      2027-05-14 16.20 Swing from the rope into the water at Cambugahay Falls. – Ana (IMG_0042).MOV
+```
+
+1. Go to <https://script.google.com> → **New project**. Name it "Isla ni Kuya uploads".
+2. **Project Settings** (gear icon) → tick **Show "appsscript.json" manifest file in editor**.
+3. Back in the **Editor**, replace `Code.gs` with [`drive-upload/Code.gs`](drive-upload/Code.gs) and
+   `appsscript.json` with [`drive-upload/appsscript.json`](drive-upload/appsscript.json). Save.
+4. **Project Settings → Script properties → Add script property**: `FIREBASE_PROJECT_ID` = your
+   Firebase project id. With this set, only players in a real game can upload.
+5. **Deploy → New deployment →** type **Web app**, *Execute as:* **Me**, *Who has access:* **Anyone** → **Deploy**.
+   Authorize it with your Google account. Google warns that the app isn't verified, because it's
+   your own script: **Advanced → Go to Isla ni Kuya uploads**.
+6. Copy the **Web app URL** (it ends in `/exec`). That's `VITE_UPLOAD_URL`. Opening it in a browser
+   should show `{"ok":true,...}`.
+
+To change the script later, use **Deploy → Manage deployments → ✏️ → Version: New version**. That keeps the same URL.
+
+Optional script properties:
+
+| Property | Meaning |
+| --- | --- |
+| `FOLDER_ID` | Save into an existing Drive folder. If unset, "Isla ni Kuya" is created in My Drive on the first upload. |
+| `SHARE_LINKS` | `false` keeps files private. By default, uploads are viewable by anyone with the link, which the in-app thumbnails and the "Open the shared Drive folder" button need. |
+
+Things to know:
+- **Storage:** uploads count against your Google storage (15 GB free, shared with Gmail and Photos). A trip's worth of videos can use several GB.
+- **Keep the app open while uploading.** iPhones pause web apps in the background. Uploads resume from where they stopped when the app reopens, even after closing it, and they retry on bad signal. Points count as soon as you claim, so a slow upload never delays the score.
+- Files up to 1 GB each, and up to 10 per quest.
+
+### 3. Deploy to GitHub Pages
+
+1. Push this repo to GitHub, then **Settings → Pages → Source: GitHub Actions**.
+2. **Settings → Secrets and variables → Actions → Variables**: add `VITE_FIREBASE_API_KEY`,
+   `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` and `VITE_UPLOAD_URL`.
+3. Run the **Deploy to GitHub Pages** workflow (it also runs on every push to `main`).
+
+## Develop
+
+```sh
+npm install
+npm run dev                  # local mode
+cp .env.example .env.local   # fill in to develop against Firebase and Drive
+```
+
+- Quests live in [`src/quests.ts`](src/quests.ts). `{target}` is replaced with a random other player's name. Add new quests at the end of a list, or in a new list appended to `QUESTS`, so existing quest ids stay stable.
+- Uploads: [`src/uploads.ts`](src/uploads.ts) (queue, chunking, resume) and [`drive-upload/Code.gs`](drive-upload/Code.gs) (the Drive side).
+- The service worker ([`public/sw.js`](public/sw.js)) only runs in production builds. Bump `CACHE` in it if you change which files it pre-caches.

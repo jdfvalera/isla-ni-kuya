@@ -1,0 +1,181 @@
+// The quest deck. "{target}" is replaced with a random other player when dealt.
+// Points: 1 = easy, 2 = medium, 3 = hard.
+// Kinds: 'quest' = island side quest, 'kuya' = Big Brother-style task. The game itself is Kuya;
+// the players are the island boys and island girls.
+
+export type QuestKind = 'quest' | 'kuya';
+export type Proof = 'photo' | 'video';
+
+export interface QuestTemplate {
+  id: string;
+  text: string;
+  points: 1 | 2 | 3;
+  kind: QuestKind;
+  /** Suggested proof. Any photo or video is accepted. */
+  proof?: Proof;
+  /** Secret tasks: keep them hidden until done. */
+  secret?: boolean;
+}
+
+/** A quest's text, or its text plus the proof it asks for. */
+type Entry = string | [text: string, proof: Proof];
+
+// ── Island side quests ────────────────────────────────────────────────
+
+const islandEasy: Entry[] = [
+  'Take a group photo at the port the moment you land on Siquijor.',
+  'Drink a fresh buko (young coconut) straight from the shell.',
+  'Watch a sunset from any beach on the island.',
+  'Eat a banana cue or kamote cue from a roadside stall.',
+  'Photograph a carabao.',
+  'Say "Salamat kaayo!" to a local and get a smile back.',
+  'Ask "Pila ni?" (how much is this?) when you buy something.',
+  'Take a group photo in front of a sari-sari store.',
+  'Try a mango shake or a halo-halo.',
+  'Photograph a tricycle or habal-habal with a funny name or sticker on it.',
+  'Find a hermit crab and photograph it.',
+  'Spot a tuko or a house lizard and get it on camera.',
+  ['Take a jump shot on the beach.', 'photo'],
+  'Find the clearest water on the island and photograph it.',
+  'Buy a souvenir with "Siquijor" written on it.',
+  'Photograph someone napping in a hammock.',
+  'Order something you have never eaten before.',
+  'Find a "love potion" bottle at a souvenir shop and pose with it.',
+  'Photograph the group riding a tricycle, habal-habal or scooters.',
+  'Spot a starfish in the shallows (look, don\'t take).',
+  'Make friends with a local dog or cat. Photo proof.',
+  'Dip your feet in the fish spa at the old balete tree in Lazi.',
+  'Take a photo in front of Lazi Church or the Lazi Convent.',
+  'Watch the sunset at Paliton Beach.',
+  'Swim in the spring pool at Capilay Spring Park in San Juan.',
+  'Explore the mangroves at Guiwanon Spring Park.',
+  'Eat kinilaw (Visayan ceviche).',
+  'Write SIQUIJOR in the sand, big enough to read in one photo.',
+  ['Film {target} trying a food for the first time.', 'video'],
+  'Take a photo of {target} asleep on a ride.',
+];
+
+const islandMedium: Entry[] = [
+  ['Swing from the rope into the water at Cambugahay Falls.', 'video'],
+  'Ride a bamboo raft at Cambugahay Falls.',
+  ['Jump off the lower platform at Salagdoong Beach.', 'video'],
+  'Snorkel at Tubod Marine Sanctuary and photograph a fish or coral.',
+  'Take the stairs down to Kagusuan Beach and photograph the cove from the bottom.',
+  'Go up Mt. Bandilaan, the highest point on the island.',
+  ['See fireflies at night and try to get them on camera (good luck).', 'video'],
+  'Ride (or drive) the full loop around the island in one day.',
+  'Use three Bisaya phrases in one conversation with a local.',
+  'Try tuba (coconut wine).',
+  ['Film a slow-motion video of the group running into the sea.', 'video'],
+  'Get a photo of the group with a local vendor or family (ask first).',
+  'Swim at a waterfall other than Cambugahay, like Lugnason Falls.',
+  ['Recreate a famous movie scene on the beach.', 'video'],
+  'Haggle at the market and get a discount (be nice about it).',
+  ['Film a 10-second travel vlog intro at a waterfall.', 'video'],
+  'Order your whole meal at a carinderia in Bisaya only.',
+  'Photograph the same spot by day and by night.',
+  'Try paddleboarding or kayaking.',
+  ['Find a barangay basketball court and sink a three-pointer.', 'video'],
+  ['Sing a full song at a videoke.', 'video'],
+  ['Get the whole group mid-air in one jump shot.', 'photo'],
+  'Wake up for the sunrise. The photo must show the time.',
+  'Take a candid photo of {target} that they will want as their profile picture.',
+  'Take a forced-perspective photo of {target} holding up a church or a palm tree.',
+  'Bury {target} in the sand (with their consent). Photo proof.',
+  ['Get {target} to do a slow-motion hair flip on the beach.', 'video'],
+  'Wear matching outfits with {target} for a whole day.',
+];
+
+const islandHard: Entry[] = [
+  ['Jump off the highest platform at Salagdoong Beach.', 'video'],
+  ['Make the most dramatic jump of the trip at Cambugahay Falls.', 'video'],
+  'Visit all six towns in one day: Siquijor, Larena, Enrique Villanueva, Maria, Lazi and San Juan. Photo of each town sign.',
+  ['Get a local to teach you a Bisaya song, then sing it back to them.', 'video'],
+  'Spot a sea turtle while snorkeling.',
+  ['Score 90 or higher at videoke.', 'video'],
+  ['Eat a balut.', 'video'],
+  ['Join a pickup basketball game with locals.', 'video'],
+  'Help a local fisherman pull in a net, or catch a fish yourself.',
+  'Get invited to a local fiesta, birthday or videoke session.',
+  ['Ask a local about the island\'s healers and record what they tell you (ask permission first).', 'video'],
+  'Watch the sunrise from the top of Mt. Bandilaan.',
+  ['Open a coconut with a bolo, with a local showing you how.', 'video'],
+  ['Teach {target} a Bisaya phrase and film them using it on a local.', 'video'],
+];
+
+// ── Kuya's tasks (Big Brother-style) ──────────────────────────────────
+
+const kuyaEasy: Entry[] = [
+  ['Confession room: rate the trip so far out of 10, and say why.', 'video'],
+  ['Confession room: who has been the best travel buddy today?', 'video'],
+  ['Confession room: confess the most embarrassing thing that happened to you on this trip.', 'video'],
+  ['Confession room: what was your first impression of {target}?', 'video'],
+  ['Confession room: predict who will win this game, and why.', 'video'],
+  'Kuya wants a group photo with everyone in the same pose.',
+  'Kuya\'s task: get the group through one meal with no phones on the table. Photo of the phone pile.',
+  'Kuya\'s task: make breakfast or coffee for at least two islanders.',
+];
+
+const kuyaMedium: Entry[] = [
+  ['Kuya\'s task: choreograph a 15-second dance with two or more islanders and perform it on the beach.', 'video'],
+  ['Kuya\'s task: film a teleserye scene. Fake slap optional, crying mandatory.', 'video'],
+  ['Kuya\'s task: give a dramatic eviction speech, as if you are leaving the house tonight.', 'video'],
+  ['Confession room: nominate one islander for eviction and explain why (keep it funny).', 'video'],
+  ['Kuya\'s task: get the whole group singing the chorus of an OPM song together.', 'video'],
+  ['Kuya\'s task: interview three islanders like a TV host doing a Big Night recap.', 'video'],
+  ['Kuya\'s task: tell an aswang story by flashlight after dark.', 'video'],
+  'Kuya\'s task: plan and lead the group\'s next meal or outing. Photo of the result.',
+  ['Kuya\'s task: make a 30-second ad selling Siquijor to tourists.', 'video'],
+  ['Kuya\'s task: keep the whole group silent for 5 minutes during a ride or meal. Film the end.', 'video'],
+];
+
+const kuyaHard: Entry[] = [
+  ['Kuya\'s task: perform a full videoke song with at least one choreographed backup dancer.', 'video'],
+  ['Kuya\'s task: produce a 1-minute "day in the life of the islanders" vlog.', 'video'],
+  'Kuya\'s task: cook a dish for the group with ingredients from a local market.',
+  ['Kuya\'s task: host a Big Night awards ceremony with at least three made-up awards.', 'video'],
+  ['Kuya\'s task: run a mini beach olympics with at least three events.', 'video'],
+];
+
+const secretEasy: Entry[] = [
+  'Secret task: slip "Isla del Fuego" into conversation three times in one hour.',
+  'Secret task: rearrange everyone\'s slippers at the door and see if anyone notices.',
+  'Secret task: get three islanders to say "Kuya" without them knowing why.',
+];
+
+const secretMedium: Entry[] = [
+  ['Secret task: convince the group you lost something important, then reveal it after 10 minutes. Film the reveal.', 'video'],
+  'Secret task: get {target} to give you a piggyback ride without saying it is a task.',
+  'Secret task: convince someone you speak fluent Bisaya for a whole minute.',
+  'Secret task: get the group to pose the exact same way in a photo without telling them why.',
+  'Secret task: get someone to buy you a snack without asking for it directly.',
+  ['Secret task: start a slow clap at dinner and get at least two people to join.', 'video'],
+];
+
+const secretHard: Entry[] = [
+  'Secret task: invent a fake Siquijor legend and get a islander to believe it.',
+  'Secret task: take a selfie with every islander today without anyone realizing it is a task.',
+];
+
+/** Chance of each difficulty when a quest is dealt. */
+export const DIFFICULTY_ODDS: Record<1 | 2 | 3, number> = { 1: 0.5, 2: 0.35, 3: 0.15 };
+
+let n = 0;
+const make = (entries: Entry[], points: 1 | 2 | 3, kind: QuestKind, secret = false): QuestTemplate[] =>
+  entries.map((e) => {
+    const [text, proof] = typeof e === 'string' ? [e, undefined] : e;
+    return { id: `q${++n}`, text, points, kind, ...(proof && { proof }), ...(secret && { secret }) };
+  });
+
+// Append new packs at the end so existing quest ids stay stable.
+export const QUESTS: QuestTemplate[] = [
+  ...make(islandEasy, 1, 'quest'),
+  ...make(islandMedium, 2, 'quest'),
+  ...make(islandHard, 3, 'quest'),
+  ...make(kuyaEasy, 1, 'kuya'),
+  ...make(kuyaMedium, 2, 'kuya'),
+  ...make(kuyaHard, 3, 'kuya'),
+  ...make(secretEasy, 1, 'kuya', true),
+  ...make(secretMedium, 2, 'kuya', true),
+  ...make(secretHard, 3, 'kuya', true),
+];

@@ -1,0 +1,57 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function game(code) { return get(/databases/$(database)/documents/games/$(code)).data; }
+    function isHost(code) { return game(code).hostUid == uid(); }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    match /games/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.hostUid == uid()
+        && request.resource.data.status == 'lobby' && code.matches('^[A-Z]{4}$');
+      // The host controls the game. Any player may end it only by claiming the win.
+      allow update: if signedIn() && (
+        resource.data.hostUid == uid()
+        || (resource.data.status == 'playing'
+            && request.resource.data.status == 'ended'
+            && request.resource.data.winnerUid == uid()
+            && changed().hasOnly(['status', 'winnerUid', 'endedAt']))
+      );
+
+      match /players/{playerId} {
+        allow read: if signedIn();
+        allow create: if signedIn() && playerId == uid()
+          && request.resource.data.score == 0
+          && request.resource.data.skipsLeft <= game(code).settings.skips
+          && request.resource.data.name is string && request.resource.data.name.size() <= 20;
+        allow update: if signedIn() && (
+          isHost(code)
+          || (playerId == uid() && changed().hasOnly(['name', 'score', 'skipsLeft'])
+              && request.resource.data.score - resource.data.score <= 3
+              && request.resource.data.skipsLeft <= resource.data.skipsLeft)
+        );
+        allow delete: if signedIn() && (playerId == uid() || isHost(code));
+      }
+
+      // Each player's quests are private to them.
+      match /hands/{playerId} {
+        allow read, write: if signedIn() && playerId == uid();
+      }
+
+      // Finished quests. The player fills in Drive ids as their uploads finish; the host can void.
+      match /events/{eventId} {
+        allow read: if signedIn();
+        allow create: if signedIn() && request.resource.data.byUid == uid()
+          && request.resource.data.points <= 3
+          && request.resource.data.media is list && request.resource.data.media.size() <= 10;
+        allow update: if signedIn() && (
+          (isHost(code) && changed().hasOnly(['undone']))
+          || (resource.data.byUid == uid() && changed().hasOnly(['media'])
+              && request.resource.data.media.size() == resource.data.media.size())
+        );
+      }
+    }
+  }
+}
