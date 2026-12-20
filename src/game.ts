@@ -297,7 +297,6 @@ export async function setMediaUploaded(store: Store, eventId: string, mediaId: s
 export async function resetGame(store: Store, players: WithId<Player>[], eventIds: string[]) {
   const game = await store.get<Game>(gamePath);
   if (!game) return;
-  await store.update(gamePath, { status: 'lobby' }); // first, so nobody claims mid-reset
   const writes: ((tx: Tx) => void)[] = [
     ...eventIds.map((id) => (tx: Tx) => tx.delete(paths.event(id))),
     ...players.map((p) => (tx: Tx) => tx.delete(paths.hand(p.id))),
@@ -307,6 +306,8 @@ export async function resetGame(store: Store, players: WithId<Player>[], eventId
   for (let i = 0; i < writes.length; i += 100) {
     await store.transact(async (tx) => writes.slice(i, i + 100).forEach((w) => w(tx)));
   }
+  // Close the island last: if a step above fails, the game stays as it was and reset can be retried.
+  if (game.status !== 'lobby') await store.update(gamePath, { status: 'lobby' });
 }
 
 /** Admin only: void a claimed quest (for disputes). */

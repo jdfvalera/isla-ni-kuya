@@ -29,6 +29,8 @@ export default function GameView({ store, pid, onLogOut }: Props) {
   const me = players.find((p) => p.id === pid);
   const isAdmin = game?.adminPid === pid;
   const names = useMemo(() => Object.fromEntries(players.map((p) => [p.id, p.name])), [players]);
+  // Points or feed left over from a test run while the island is closed: offer the reset again.
+  const leftovers = !!game && (events.length > 0 || players.some((p) => p.score !== 0 || p.skipsLeft !== game.settings.skips));
 
   // Deal my hand once the game is running.
   const dealing = useRef(false);
@@ -65,7 +67,7 @@ export default function GameView({ store, pid, onLogOut }: Props) {
       {game.status === 'lobby' && <Lobby {...{ store, game, players, pid, isAdmin }} />}
       {game.status === 'playing' && <Play {...{ store, pid, game, players, me, hand, events, names, isAdmin }} />}
       {game.status === 'ended' && <Ended {...{ store, players, events, names, pid }} />}
-      {isAdmin && game.status !== 'lobby' && <ResetLink store={store} players={players} events={events} />}
+      {isAdmin && (game.status !== 'lobby' || leftovers) && <ResetLink store={store} players={players} events={events} />}
 
       <button className="link block" onClick={leave}>Log out</button>
     </main>
@@ -119,7 +121,9 @@ function ResetLink({ store, players, events }: { store: Store; players: WithId<P
     try {
       await resetGame(store, players, events.map((e) => e.id));
     } catch (e) {
-      alert(`Reset didn't finish: ${(e as Error).message}. Try again.`);
+      alert((e as { code?: string }).code === 'permission-denied'
+        ? "Reset was blocked by Firebase. The rules there are out of date: paste firestore.rules into Firebase console → Firestore → Rules and tap Publish, then try again."
+        : `Reset didn't finish: ${(e as Error).message}. Try again.`);
     }
     setBusy(false);
   };
