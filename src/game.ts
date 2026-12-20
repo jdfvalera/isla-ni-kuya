@@ -1,4 +1,4 @@
-import type { Store, WithId } from './backend';
+import type { Store, Tx, WithId } from './backend';
 import { DIFFICULTY_ODDS, QUESTS, type Proof, type QuestKind, type QuestTemplate } from './quests';
 
 // One game for the whole group. Players sign up with a name and a 4-digit PIN. Each phone's
@@ -288,6 +288,25 @@ export async function setMediaUploaded(store: Store, eventId: string, mediaId: s
     const media = ev.media.map((m) => (m.id === mediaId ? { ...m, fileId, url } : m));
     tx.update(paths.event(eventId), { media });
   });
+}
+
+/**
+ * Admin only: wipe a test run and go back to the lobby. Points, skips, hands and the feed reset;
+ * sign-ups and PINs stay. Photos and videos already in Google Drive stay there too.
+ */
+export async function resetGame(store: Store, players: WithId<Player>[], eventIds: string[]) {
+  const game = await store.get<Game>(gamePath);
+  if (!game) return;
+  await store.update(gamePath, { status: 'lobby' }); // first, so nobody claims mid-reset
+  const writes: ((tx: Tx) => void)[] = [
+    ...eventIds.map((id) => (tx: Tx) => tx.delete(paths.event(id))),
+    ...players.map((p) => (tx: Tx) => tx.delete(paths.hand(p.id))),
+    ...players.map((p) => (tx: Tx) => tx.update(paths.player(p.id), { score: 0, skipsLeft: game.settings.skips })),
+  ];
+  // Firestore allows 500 writes per transaction; stay well under it.
+  for (let i = 0; i < writes.length; i += 100) {
+    await store.transact(async (tx) => writes.slice(i, i + 100).forEach((w) => w(tx)));
+  }
 }
 
 /** Admin only: void a claimed quest (for disputes). */

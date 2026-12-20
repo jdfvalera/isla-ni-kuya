@@ -25,7 +25,7 @@ service cloud.firestore {
         && request.resource.data.adminPid == getAfter(loginPath()).data.pid
         && request.resource.data.settings.handSize is int && request.resource.data.settings.handSize <= 6
         && request.resource.data.settings.skips is int && request.resource.data.settings.skips <= 20;
-      // The admin opens and ends the island.
+      // The admin opens and ends the island, and can reset it to the lobby after a test run.
       allow update: if isAdmin() && changed().hasOnly(['status', 'startedAt', 'endedAt']);
 
       match /players/{pid} {
@@ -42,7 +42,8 @@ service cloud.firestore {
         allow update: if (isMe(pid) && changed().hasOnly(['score', 'skipsLeft'])
               && request.resource.data.score - resource.data.score <= 3
               && request.resource.data.skipsLeft <= resource.data.skipsLeft)
-          || (isAdmin() && changed().hasOnly(['score']));
+          || (isAdmin() && changed().hasOnly(['score', 'skipsLeft'])
+              && request.resource.data.skipsLeft <= get(gamePath()).data.settings.skips);
         allow delete: if isAdmin();
       }
 
@@ -80,6 +81,7 @@ service cloud.firestore {
         allow update: if (isAdmin() && changed().hasOnly(['undone']))
           || (isMe(resource.data.byPid) && changed().hasOnly(['media'])
               && request.resource.data.media.size() == resource.data.media.size());
+        allow delete: if isAdmin(); // resetting after a test run
       }
     }
   }

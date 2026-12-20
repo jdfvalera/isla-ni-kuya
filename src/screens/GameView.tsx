@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Store, WithId } from '../backend';
 import { DIFFICULTY_ODDS } from '../quests';
 import {
-  completeQuest, endGame, ensureHand, GAME, logOut, paths, ranked, removePlayer, skipQuest, startGame, undoEvent,
+  completeQuest, endGame, ensureHand, GAME, logOut, paths, ranked, removePlayer, resetGame, skipQuest, startGame, undoEvent,
   type DoneEvent, type Game, type Hand, type Media, type Player, type Quest,
 } from '../game';
 import {
@@ -65,6 +65,7 @@ export default function GameView({ store, pid, onLogOut }: Props) {
       {game.status === 'lobby' && <Lobby {...{ store, game, players, pid, isAdmin }} />}
       {game.status === 'playing' && <Play {...{ store, pid, game, players, me, hand, events, names, isAdmin }} />}
       {game.status === 'ended' && <Ended {...{ store, players, events, names, pid }} />}
+      {isAdmin && game.status !== 'lobby' && <ResetLink store={store} players={players} events={events} />}
 
       <button className="link block" onClick={leave}>Log out</button>
     </main>
@@ -104,6 +105,25 @@ function Lobby({ store, game, players, pid, isAdmin }: {
       )}
     </section>
   );
+}
+
+/** Admin only: wipe a test run and go back to the lobby. */
+function ResetLink({ store, players, events }: { store: Store; players: WithId<Player>[]; events: WithId<DoneEvent>[] }) {
+  const [busy, setBusy] = useState(false);
+  const reset = async () => {
+    if (!confirm(
+      'Reset the game? Everyone goes back to 0 points and 10 skips, the feed is wiped, and the island closes '
+      + 'until you open it again. Sign-ups and PINs stay. Photos already in Google Drive stay there.',
+    )) return;
+    setBusy(true);
+    try {
+      await resetGame(store, players, events.map((e) => e.id));
+    } catch (e) {
+      alert(`Reset didn't finish: ${(e as Error).message}. Try again.`);
+    }
+    setBusy(false);
+  };
+  return <button className="link block danger-link" disabled={busy} onClick={reset}>{busy ? 'Resetting…' : 'Reset the game (after a test run)'}</button>;
 }
 
 function Roster({ store, players, pid, isAdmin, adminPid, scores = false }: {

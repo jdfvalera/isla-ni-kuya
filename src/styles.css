@@ -91,6 +91,7 @@ button.link.reveal { display: block; margin: -0.3em 0 0.6em; font-size: 0.85rem;
 .caption { margin: 0.2em 0 0.5em; font-style: italic; color: var(--muted); }
 .pts-inline { color: var(--good); font-weight: 700; }
 .winner { color: var(--accent-2); }
+button.link.danger-link { color: var(--bad); margin-top: 0.6em; }
 .folder-link {
   display: block; text-align: center; background: var(--surface); border-radius: 10px; padding: 0.75em;
   margin: 0.8em 0; text-decoration: none; font-weight: 600;

@@ -27,6 +27,9 @@ separate from Safari, so if you signed up in Safari, just log in again from the 
   opens the island when the trip starts (that's when quests are dealt), ends the game on the last
   day, can void a claim, and can remove a player (a duplicate or a stranger). Nobody else sees an
   admin role; Kuya is the game.
+- **Test runs:** the admin can open the island, play a bit, then tap **Reset the game**. That sets
+  everyone back to 0 points and full skips, wipes the feed, and closes the island again. Sign-ups and
+  PINs stay. Test photos stay in Drive, so delete them there.
 - **Forgot a PIN?** PINs can't be read in the app. In the Firebase console, open Firestore →
   `games/ISLA/pins/<their-name>` and change `pin` to a new 4-digit value.
 - Anyone with the link can sign up, so share it only with the group. The admin can remove strays.
@@ -48,6 +51,7 @@ Use a **new** Firebase project, not Sly's: these rules differ, and publishing th
 2. **Build → Authentication → Get started → Sign-in method → Anonymous → Enable.**
 3. **Build → Firestore Database → Create database** (production mode; `asia-southeast1` is closest).
 4. In Firestore **Rules**, paste the contents of [`firestore.rules`](firestore.rules) and **Publish**.
+   Do this again whenever `firestore.rules` changes (`pbcopy < firestore.rules` copies it on a Mac).
 5. **Project settings → General → Your apps → Web (`</>`)**: register an app and copy the config values.
 6. **Authentication → Settings → Authorized domains**: add `<your-github-user>.github.io`.
 
