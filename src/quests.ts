@@ -290,15 +290,15 @@ const motoHard: Entry[] = [
 // ── Music videos and more Kuya's tasks (dealt at drop times) ──────────
 
 const mvMedium: Entry[] = [
-  ['Kuya\'s task: film a 90s boy-band or girl-group music video with at least two islanders: matching poses, wind in your hair.', 'video'],
-  ['Kuya\'s task: shoot a teleserye theme-song music video starring {target}: crying, running toward the sea, the works.', 'video'],
+  ['Kuya\'s task: recreate BINI\'s "Pantropiko" music video on the beach with at least two islanders.', 'video'],
+  ['Kuya\'s task: shoot a spooky music video for Cup of Joe\'s "Multo" starring {target} as the ghost. It\'s Siquijor, after all.', 'video'],
   ['Kuya\'s task: name your motorbike, give it a backstory, and introduce it to the group.', 'video'],
   ['Kuya\'s task: perform a fake kontra-barang ritual on {target} using only things you find on the beach.', 'video'],
 ];
 
 const mvHard: Entry[] = [
-  ['Kuya\'s task: shoot a music video with at least three islanders: lip-sync a whole chorus, use three locations, and include one slow-motion shot.', 'video'],
-  ['Kuya\'s task: make an OPM ballad music video on the beach, with a dramatic run toward the camera and a long sad stare at the sea.', 'video'],
+  ['Kuya\'s task: perform "Golden" from KPop Demon Hunters as a three-islander HUNTR/X, high note included, shot in at least three locations.', 'video'],
+  ['Kuya\'s task: shoot a "Die With A Smile" duet with {target}: retro outfits, one mic, maximum drama.', 'video'],
   ['Kuya\'s task: write "Isla ni Kuya," an original song, with the group (one verse, one chorus) and shoot its music video.', 'video'],
   ['Kuya\'s task: shoot a music video on a motorbike ride: passengers lip-sync, drivers keep their eyes on the road.', 'video'],
 ];
@@ -330,45 +330,41 @@ const notKennethSecret: Entry[] = [
   ['Secret task: get Kenneth and Not Kenneth in the same photo.', 'photo'],
 ];
 
-// ── Viral meme moments: recreate them ─────────────────────────────────
+// ── Viral meme moments (2025–2026): recreate them ───────────────────
 
 const memeEasy: Entry[] = [
-  ['Recreate the distracted boyfriend meme with two islanders.', 'photo'],
-  ['Recreate the Bernie Sanders mittens meme: sit alone, arms and legs crossed, totally unbothered.', 'photo'],
-  ['Recreate the Leonardo DiCaprio pointing meme.', 'photo'],
-  ['Hold a coconut up to the sunset like the opening of The Lion King.', 'photo'],
-  ['Point at a butterfly (or a chicken, or a dog) and ask "Is this a pigeon?" on camera.', 'video'],
-  ['Try a local food for the first time and give it the full kombucha-girl reaction.', 'video'],
-  ['Plank somewhere ridiculous (but safe), 2011 style.', 'photo'],
-  ['Strike the Titanic pose at the front of a boat with an islander.', 'photo'],
+  ['Cook anything, even instant pancit canton, and end the video with a deadpan "Okay na \'to," Mommy Grace style.', 'video'],
+  ['Find a Labubu in the wild (or a Lafufu) and pose with it like it\'s a celebrity.', 'photo'],
+  ['Strike the Chill Guy pose somewhere scenic: hands in pockets, smug little smile, totally unbothered.', 'photo'],
+  'Answer the next five questions anyone asks you with "6-7", hand gesture included.',
+  ['Introduce yourself to the group as an Italian brainrot character (Tung Tung Tung Sahur, Ballerina Cappuccina…), voice and all.', 'video'],
 ];
 
 const memeMedium: Entry[] = [
-  ['Do a Mannequin Challenge: at least four islanders frozen mid-action while the camera moves through.', 'video'],
-  ['Do the Harlem Shake: one person dances alone, then the beat drops and everyone goes wild.', 'video'],
-  ['Naruto-run across the beach with at least two islanders.', 'video'],
-  ['Recreate the coffin dance with four islanders carrying a cooler (not a person!).', 'video'],
-  ['Do the "This is fine" meme: sip a drink calmly while the group causes chaos around you.', 'video'],
+  ['Do the Weapons run down the beach with at least two islanders.', 'video'],
+  ['Play the APT. hand-stacking game with three islanders. The loser does a dare from the winner.', 'video'],
+  ['Stage "100 men vs. 1 gorilla" in slow motion: one islander is the gorilla, everyone else charges. No real contact!', 'video'],
+  ['Recreate the Coldplay kiss-cam moment: two islanders realize they\'re on camera and duck out of frame.', 'video'],
 ];
 
 const memeKuyaMedium: Entry[] = [
-  ['Kuya\'s task: do Catriona Gray\'s lava walk and slow-motion turn down the beach.', 'video'],
-  ['Kuya\'s task: recreate the Miss Universe 2015 crowning mix-up: crown the wrong islander, then take it back.', 'video'],
-  ['Kuya\'s task: explain something simple, Kim Chiu "bawal lumabas" style: full confidence, zero logic.', 'video'],
+  ['Kuya\'s task: do the "Hawak Mo ang Beat" dance with at least two islanders. Pitik with soft moves!', 'video'],
+  ['Kuya\'s task: do Pokwang\'s "Hawak mo ang bill" version, holding the latest bill or receipt from the trip.', 'video'],
+  ['Kuya\'s task: do the Emergency Budots with at least two islanders.', 'video'],
 ];
 
 const memeKuyaHard: Entry[] = [
-  ['Kuya\'s task: recreate "You\'re nothing but a second-rate, trying-hard copycat!" with {target}, using water instead of wine (ask first).', 'video'],
-  ['Kuya\'s task: deliver Nora Aunor\'s "Walang himala!" speech to a crowd of at least three islanders.', 'video'],
-  ['Kuya\'s task: deliver "She loved me at my worst, you had me at my best" to {target}, with real tears.', 'video'],
+  ['Kuya\'s task: perform "Soda Pop" from KPop Demon Hunters as a Saja Boys group of at least three islanders, choreo and all.', 'video'],
+  ['Kuya\'s task: recreate whatever is trending on TikTok in the Philippines this week. Show the group the original first.', 'video'],
 ];
 
 const memeSecret: Entry[] = [
-  ['Secret task: Rickroll {target} and film the moment they realize.', 'video'],
+  'Secret task: convince an islander you paid ₱5,000 for a "designer" rock, Anthropologie-rock style.',
+  'Secret task: get three islanders to say "6-7" without asking them to.',
 ];
 
 const memeSecretHard: Entry[] = [
-  ['Secret task: get the group into a Mannequin Challenge without anyone knowing it\'s your task.', 'video'],
+  ['Secret task: get the whole group doing the "Hawak Mo ang Beat" dance without anyone knowing it\'s your task.', 'video'],
 ];
 
 /**
