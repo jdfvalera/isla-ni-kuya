@@ -314,7 +314,13 @@ export async function ensureHand(
       hand.quests.push(q);
       changed = true;
     }
-    const drops = dropsBetween(hand.lastDrop ?? game.startedAt ?? now, now);
+    // Someone who signed up after the island opened only gets drops from when they joined.
+    if (hand.lastDrop === undefined) {
+      const joined = players.find((p) => p.id === pid)?.joinedAt ?? 0;
+      hand.lastDrop = Math.max(game.startedAt ?? now, joined);
+      changed = true;
+    }
+    const drops = dropsBetween(hand.lastDrop, now);
     for (const drop of drops.slice(-MAX_MISSED)) {
       const q = draw(hand, players, pid, drop);
       if (q) hand.quests.push(q);
