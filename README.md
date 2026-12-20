@@ -34,6 +34,16 @@ separate from Safari, so if you signed up in Safari, just log in again from the 
   left (or already "Time's up"). When time runs out, the card stays in the hand until the player
   clears it with a sorry video. Side quests and secret tasks have no limit. Change the times in
   `KUYA_DROP_HOURS` and the limits in `KUYA_HOURS` (src/quests.ts).
+- **Barang (the voodoo doll 🪆):** when the island opens, the admin's app hands the doll to a random
+  islander. The holder has 3 hours to put a barang 🪲 on someone, or it backfires on them and Kuya
+  passes the doll on. The victim gets 2 hours to break it with a ritual on camera (from `RITUALS`),
+  or says sorry to Kuya, and gets the doll next. They can't curse back whoever cursed them. The
+  doll sleeps from 12 MN to 8 AM, so those hours don't count. Timings are in `BARANG`
+  (src/quests.ts); the rules enforce at least 3 and 2 hours.
+- **Inside jokes and Siquijor:** afam quests (always ask before filming anyone), motorbike quests
+  (helmets on, the driver never films), music-video and viral-meme Kuya's tasks, and Not Kenneth
+  quests. Those only show up when someone whose name starts with "Ken" is playing, and never for
+  Kenneth himself (`KENNETH` in src/quests.ts).
 - **Secret tasks are harder and worth double:** 2, 4 or 6 points by difficulty (`SECRET_POINTS` in
   src/quests.ts). If anyone catches on before the player is done, it doesn't count. The rules allow
   up to 6 points per claim.

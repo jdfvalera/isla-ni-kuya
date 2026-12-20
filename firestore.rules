@@ -16,6 +16,16 @@ service cloud.firestore {
       function isMe(pid) { return signedIn() && exists(loginPath()) && myPid() == pid && exists(playerPath(pid)); }
       function isAdmin() { return signedIn() && exists(loginPath()) && get(gamePath()).data.adminPid == myPid(); }
       function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      function dollPath() { return /databases/$(database)/documents/games/$(code)/barang/doll; }
+      function cursePath(id) { return /databases/$(database)/documents/games/$(code)/curses/$(id); }
+      function eventPath(id) { return /databases/$(database)/documents/games/$(code)/events/$(id); }
+      function playing() { return get(gamePath()).data.status == 'playing'; }
+      function isPlayer() { return signedIn() && exists(loginPath()) && exists(playerPath(myPid())); }
+      function nowMs() { return request.time.toMillis(); }
+      // A client clock may be off a little; allow 5 minutes.
+      function aboutNow(t) { return t is int && t > nowMs() - 300000 && t < nowMs() + 300000; }
+      // Hold or break timers: at least `hours`, at most 12 hours (the doll sleeps 8 hours a night).
+      function timer(start, end, hours) { return end is int && end >= start + hours * 3600000 && end <= start + 12 * 3600000; }
 
       allow read: if signedIn();
       // Created by the first sign-up, who becomes the admin.
@@ -69,6 +79,51 @@ service cloud.firestore {
       // Each player's quests are private to them.
       match /hands/{pid} {
         allow read, write: if isMe(pid);
+        allow delete: if isAdmin();
+      }
+
+      // The voodoo doll. The admin's app hands it out when the island opens. After that it moves only
+      // with a barang: the holder curses someone, or holds it too long and it backfires on them.
+      // Either way a curse doc numbered with the new round is written alongside.
+      match /barang/{docId} {
+        function validDoll() {
+          let d = request.resource.data;
+          return docId == 'doll' && playing()
+            && d.keys().hasOnly(['holder', 'since', 'dueAt', 'from', 'round'])
+            && d.holder is string && exists(playerPath(d.holder)) && d.from is string && d.round is int
+            && aboutNow(d.since) && timer(d.since, d.dueAt, 3);
+        }
+        allow read: if signedIn();
+        allow create: if isAdmin() && validDoll() && request.resource.data.from == '' && request.resource.data.round == 0;
+        allow update: if isPlayer() && validDoll()
+          && request.resource.data.round == resource.data.round + 1
+          && request.resource.data.holder != resource.data.holder
+          && existsAfter(cursePath(string(request.resource.data.round)))
+          && ((resource.data.holder == myPid() && request.resource.data.from == myPid()
+                && request.resource.data.holder != resource.data.from)
+              || (nowMs() >= resource.data.dueAt && request.resource.data.from == ''));
+        allow delete: if isAdmin();
+      }
+
+      match /curses/{curseId} {
+        allow read: if signedIn();
+        allow create: if isPlayer() && playing()
+          && request.resource.data.keys().hasOnly(['by', 'target', 'ritual', 'at', 'dueAt', 'status', 'backfire'])
+          && int(curseId) == getAfter(dollPath()).data.round
+          && request.resource.data.status == 'active'
+          && request.resource.data.ritual is string && request.resource.data.ritual.size() <= 300
+          && aboutNow(request.resource.data.at) && timer(request.resource.data.at, request.resource.data.dueAt, 2)
+          && ((request.resource.data.by == myPid() && request.resource.data.get('backfire', false) == false
+                && get(dollPath()).data.holder == myPid()
+                && request.resource.data.target == getAfter(dollPath()).data.holder)
+              || (request.resource.data.by == '' && request.resource.data.backfire == true
+                && request.resource.data.target == get(dollPath()).data.holder));
+        // The target breaks it in time or says sorry, with a feed post written alongside.
+        allow update: if isMe(resource.data.target) && resource.data.status == 'active'
+          && changed().hasOnly(['status', 'eventId'])
+          && (request.resource.data.status == 'sorry'
+              || (request.resource.data.status == 'broken' && nowMs() <= resource.data.dueAt + 120000))
+          && existsAfter(eventPath(request.resource.data.eventId));
         allow delete: if isAdmin();
       }
 

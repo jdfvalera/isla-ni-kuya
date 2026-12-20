@@ -81,6 +81,7 @@ export default function Home({ store, onEnter }: { store: Store; onEnter: (pid: 
           <li>Pull one off, tap <b>Quest done</b>, add a photo or video, and claim the points.</li>
           <li>Easy quests are 1 point, medium 2, hard 3. Hard ones come up less often.</li>
           <li>Kuya deals everyone a task at 10 AM, 3 PM and 8 PM. You get 2 hours for easy ones, 4 for medium, 8 for hard. Run out of time and you owe Kuya a sorry. ⏳</li>
+          <li>Watch out for the voodoo doll 🪆. Whoever has it can put a <b>barang</b> 🪲 on you: break it with a ritual on camera, or say sorry to Kuya. Then the doll is yours.</li>
           <li>Not feeling one? <b>Skip</b> it, as often as you like. But every skip means a selfie video saying sorry to Kuya, and the whole island sees it. 🙇</li>
           <li>Every photo and video lands in one shared Google Drive folder for the group.</li>
         </ol>

@@ -17,7 +17,15 @@ export interface QuestTemplate {
   proof?: Proof;
   /** Secret tasks: keep them hidden until done. */
   secret?: boolean;
+  /** Only dealt when Kenneth is playing, and never to Kenneth himself. */
+  aboutKenneth?: boolean;
 }
+
+/**
+ * Kenneth, for the Not Kenneth quests. His sign-up name isn't settled yet, so this matches any player
+ * id starting with "ken" (Kenneth, Ken, Kenny). If he signs up as something else, update this.
+ */
+export const KENNETH = /^ken/;
 
 /** A quest's text, or its text plus the proof it asks for. */
 type Entry = string | [text: string, proof: Proof];
@@ -234,6 +242,159 @@ export const SORRY_LINES = [
   'Kuya, nagmamakaawa ako. Huwag mo akong i-evict.',
 ];
 
+// ── Afams: Siquijor has plenty of foreigners. Be friendly, and always ask before filming anyone.
+
+const afamEasy: Entry[] = [
+  ['Teach an afam one Bisaya phrase, like "Salamat kaayo," and film them saying it (ask first).', 'video'],
+  'Learn how to say "cheers" in an afam\'s language, then use it at dinner.',
+  'Afam bingo: spot a man bun, a full tattoo sleeve and someone doing beach yoga. No photos needed.',
+  ['Find an afam wearing a Siquijor souvenir shirt and get a photo together (ask first).', 'photo'],
+];
+
+const afamMedium: Entry[] = [
+  ['Get an afam to say "Isla ni Kuya" on camera (ask first).', 'video'],
+  'Ask an afam for their best Siquijor tip, then actually do it.',
+  ['Share a Pinoy snack with an afam and film their honest review (ask first).', 'video'],
+  'Teach an afam to eat kamayan style.',
+];
+
+const afamHard: Entry[] = [
+  ['Teach an afam 30 seconds of budots and film it (ask first).', 'video'],
+  ['Get an afam to join a group photo doing a full "ang pogi/ganda ko" pose.', 'photo'],
+  'Have a five-minute conversation with an afam using only Tagalog or Bisaya, plus gestures.',
+];
+
+const afamSecret: Entry[] = [
+  'Secret task: get an afam to call you "Kuya" or "Ate" without asking them to.',
+];
+
+// ── Motorbikes: helmets on, no stunts, and the driver never films. ────
+
+const motoEasy: Entry[] = [
+  ['Line up the group\'s motorbikes and shoot a biker-gang poster photo.', 'photo'],
+  ['Ride a habal-habal or tricycle and take a selfie with the driver (ask first).', 'photo'],
+  ['Get a helmet-hair photo right after taking your helmet off.', 'photo'],
+];
+
+const motoMedium: Entry[] = [
+  ['As a passenger, film a slow, scenic stretch of the coastal road. Driver: eyes on the road!', 'video'],
+  ['Do a slow-motion movie walk away from the parked motorbikes.', 'video'],
+  ['Stop at a roadside stand for buko and drink it right there.', 'photo'],
+  ['Find the best viewpoint on the island loop and park for a group photo.', 'photo'],
+];
+
+const motoHard: Entry[] = [
+  ['Ride the whole island loop in one day, helmets on, with photos from three different towns.', 'photo'],
+];
+
+// ── Music videos and more Kuya's tasks (dealt at drop times) ──────────
+
+const mvMedium: Entry[] = [
+  ['Kuya\'s task: film a 90s boy-band or girl-group music video with at least two islanders: matching poses, wind in your hair.', 'video'],
+  ['Kuya\'s task: shoot a teleserye theme-song music video starring {target}: crying, running toward the sea, the works.', 'video'],
+  ['Kuya\'s task: name your motorbike, give it a backstory, and introduce it to the group.', 'video'],
+  ['Kuya\'s task: perform a fake kontra-barang ritual on {target} using only things you find on the beach.', 'video'],
+];
+
+const mvHard: Entry[] = [
+  ['Kuya\'s task: shoot a music video with at least three islanders: lip-sync a whole chorus, use three locations, and include one slow-motion shot.', 'video'],
+  ['Kuya\'s task: make an OPM ballad music video on the beach, with a dramatic run toward the camera and a long sad stare at the sea.', 'video'],
+  ['Kuya\'s task: write "Isla ni Kuya," an original song, with the group (one verse, one chorus) and shoot its music video.', 'video'],
+  ['Kuya\'s task: shoot a music video on a motorbike ride: passengers lip-sync, drivers keep their eyes on the road.', 'video'],
+];
+
+// ── Barang: Siquijor's famous sorcery, played for laughs among the group ──
+
+const barangEasy: Entry[] = [
+  ['Find something at a souvenir shop that protects you from barang and pose with it.', 'photo'],
+];
+
+const barangSecret: Entry[] = [
+  'Secret task: convince an islander someone put a barang on them, and get them to do a "protection" ritual.',
+];
+
+// ── Not Kenneth: when Kenneth is away, Not Kenneth takes his place ─────
+
+const notKennethEasy: Entry[] = [
+  ['Kenneth stepped away? Take a group photo with someone standing in as Not Kenneth.', 'photo'],
+  'Order a drink for Not Kenneth while Kenneth is away, and make whoever is Not Kenneth drink it.',
+];
+
+const notKennethMedium: Entry[] = [
+  ['The next time Kenneth leaves the group, become Not Kenneth until he\'s back: take his seat and answer only to "Kenneth".', 'photo'],
+  ['Introduce Not Kenneth to an afam as "my friend Kenneth" while the real Kenneth is away.', 'video'],
+];
+
+const notKennethSecret: Entry[] = [
+  ['Secret task: when Kenneth leaves, get the whole group to call someone else "Kenneth" until he\'s back. Film his reaction.', 'video'],
+  ['Secret task: get Kenneth and Not Kenneth in the same photo.', 'photo'],
+];
+
+// ── Viral meme moments: recreate them ─────────────────────────────────
+
+const memeEasy: Entry[] = [
+  ['Recreate the distracted boyfriend meme with two islanders.', 'photo'],
+  ['Recreate the Bernie Sanders mittens meme: sit alone, arms and legs crossed, totally unbothered.', 'photo'],
+  ['Recreate the Leonardo DiCaprio pointing meme.', 'photo'],
+  ['Hold a coconut up to the sunset like the opening of The Lion King.', 'photo'],
+  ['Point at a butterfly (or a chicken, or a dog) and ask "Is this a pigeon?" on camera.', 'video'],
+  ['Try a local food for the first time and give it the full kombucha-girl reaction.', 'video'],
+  ['Plank somewhere ridiculous (but safe), 2011 style.', 'photo'],
+  ['Strike the Titanic pose at the front of a boat with an islander.', 'photo'],
+];
+
+const memeMedium: Entry[] = [
+  ['Do a Mannequin Challenge: at least four islanders frozen mid-action while the camera moves through.', 'video'],
+  ['Do the Harlem Shake: one person dances alone, then the beat drops and everyone goes wild.', 'video'],
+  ['Naruto-run across the beach with at least two islanders.', 'video'],
+  ['Recreate the coffin dance with four islanders carrying a cooler (not a person!).', 'video'],
+  ['Do the "This is fine" meme: sip a drink calmly while the group causes chaos around you.', 'video'],
+];
+
+const memeKuyaMedium: Entry[] = [
+  ['Kuya\'s task: do Catriona Gray\'s lava walk and slow-motion turn down the beach.', 'video'],
+  ['Kuya\'s task: recreate the Miss Universe 2015 crowning mix-up: crown the wrong islander, then take it back.', 'video'],
+  ['Kuya\'s task: explain something simple, Kim Chiu "bawal lumabas" style: full confidence, zero logic.', 'video'],
+];
+
+const memeKuyaHard: Entry[] = [
+  ['Kuya\'s task: recreate "You\'re nothing but a second-rate, trying-hard copycat!" with {target}, using water instead of wine (ask first).', 'video'],
+  ['Kuya\'s task: deliver Nora Aunor\'s "Walang himala!" speech to a crowd of at least three islanders.', 'video'],
+  ['Kuya\'s task: deliver "She loved me at my worst, you had me at my best" to {target}, with real tears.', 'video'],
+];
+
+const memeSecret: Entry[] = [
+  ['Secret task: Rickroll {target} and film the moment they realize.', 'video'],
+];
+
+const memeSecretHard: Entry[] = [
+  ['Secret task: get the group into a Mannequin Challenge without anyone knowing it\'s your task.', 'video'],
+];
+
+/**
+ * Barang: one voodoo doll on the island. Whoever holds it has HOLD_HOURS to put a barang on another
+ * islander, or it backfires on them. The victim gets the doll next and has BREAK_HOURS to break the
+ * curse with a ritual on camera, or owes Kuya a sorry. The doll sleeps from midnight to WAKES_AT
+ * (Manila), so those hours don't count.
+ */
+export const BARANG = { HOLD_HOURS: 3, BREAK_HOURS: 2, WAKES_AT: 8 };
+
+/** Rituals for breaking a barang, on camera. */
+export const RITUALS = [
+  'Get three islanders to sprinkle water on you while chanting "Tabi tabi po."',
+  'Spin around seven times, then walk a straight line while an islander chants your name backwards.',
+  'Have an islander wave an unlit candle around your head while you confess something embarrassing.',
+  'Do 20 seconds of your most unhinged curse-breaking dance in front of at least two islanders.',
+  'Hug three islanders and get each of them to shout "Wala nang barang!"',
+  'Bite into a calamansi (or anything sour) without making a face.',
+  'Have someone sprinkle a pinch of salt over your shoulder while you yell "Lumayas ka, barang!"',
+  'Sing a lullaby to a coconut, then give it back to nature.',
+  'Let an islander draw a protective symbol on your forehead in pen, and keep it on for an hour.',
+  'Walk backwards around a tree three times, saying "Tabi tabi po" to the engkanto.',
+  'Wash the barang away: jump in the sea, a pool or a shower with your clothes on.',
+  'Get two islanders to perform a dramatic exorcism on you. Overacting required.',
+];
+
 /** Points for a secret task, by level: double a regular quest's, because they're harder. */
 export const SECRET_POINTS: Record<1 | 2 | 3, number> = { 1: 2, 2: 4, 3: 6 };
 
@@ -254,11 +415,14 @@ export const KUYA_DROP_HOURS = [10, 15, 20];
 export const KUYA_HOURS: Record<1 | 2 | 3, number> = { 1: 2, 2: 4, 3: 8 };
 
 let n = 0;
-const make = (entries: Entry[], level: 1 | 2 | 3, kind: QuestKind, secret = false): QuestTemplate[] =>
+const make = (entries: Entry[], level: 1 | 2 | 3, kind: QuestKind, secret = false, aboutKenneth = false): QuestTemplate[] =>
   entries.map((e) => {
     const [text, proof] = typeof e === 'string' ? [e, undefined] : e;
     const points = secret ? SECRET_POINTS[level] : level;
-    return { id: `q${++n}`, text, level, points, kind, ...(proof && { proof }), ...(secret && { secret }) };
+    return {
+      id: `q${++n}`, text, level, points, kind,
+      ...(proof && { proof }), ...(secret && { secret }), ...(aboutKenneth && { aboutKenneth }),
+    };
   });
 
 // Append new packs at the end so existing quest ids stay stable.
@@ -278,4 +442,24 @@ export const QUESTS: QuestTemplate[] = [
   ...make(sillySecretEasy, 1, 'kuya', true),
   ...make(sillySecretMedium, 2, 'kuya', true),
   ...make(sillySecretHard, 3, 'kuya', true),
+  ...make(afamEasy, 1, 'quest'),
+  ...make(afamMedium, 2, 'quest'),
+  ...make(afamHard, 3, 'quest'),
+  ...make(afamSecret, 2, 'kuya', true),
+  ...make(motoEasy, 1, 'quest'),
+  ...make(motoMedium, 2, 'quest'),
+  ...make(motoHard, 3, 'quest'),
+  ...make(mvMedium, 2, 'kuya'),
+  ...make(mvHard, 3, 'kuya'),
+  ...make(barangEasy, 1, 'quest'),
+  ...make(barangSecret, 2, 'kuya', true),
+  ...make(notKennethEasy, 1, 'quest', false, true),
+  ...make(notKennethMedium, 2, 'quest', false, true),
+  ...make(notKennethSecret, 3, 'kuya', true, true),
+  ...make(memeEasy, 1, 'quest'),
+  ...make(memeMedium, 2, 'quest'),
+  ...make(memeKuyaMedium, 2, 'kuya'),
+  ...make(memeKuyaHard, 3, 'kuya'),
+  ...make(memeSecret, 2, 'kuya', true),
+  ...make(memeSecretHard, 3, 'kuya', true),
 ];

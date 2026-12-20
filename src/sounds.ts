@@ -4,7 +4,7 @@
 // and it doesn't stop music from other apps.
 import { useEffect, useState } from 'react';
 
-export type SoundName = 'done' | 'feed' | 'kuya' | 'sorry' | 'late' | 'fanfare';
+export type SoundName = 'done' | 'feed' | 'kuya' | 'sorry' | 'late' | 'fanfare' | 'barang';
 
 // Background music: whatever track is at src/assets/bgm-*.mp3. Without one, there's no music and
 // no music toggle. Only add a track whose license allows hosting it on a public website.
@@ -175,7 +175,7 @@ function tones(c: AudioContext, out: AudioNode, t0: number, list: Tone[], lowpas
 }
 
 /** Roughly how long each effect lasts, in seconds, for turning the music down. */
-const LENGTH: Record<SoundName, number> = { done: 0.7, feed: 0.3, kuya: 1.2, sorry: 2.4, late: 1, fanfare: 1.5 };
+const LENGTH: Record<SoundName, number> = { done: 0.7, feed: 0.3, kuya: 1.2, sorry: 2.4, late: 1, fanfare: 1.5, barang: 1.8 };
 
 const SOUNDS: Record<SoundName, (c: AudioContext, out: AudioNode, t: number) => void> = {
   // Quest claimed: a bright rising arpeggio.
@@ -213,6 +213,12 @@ const SOUNDS: Record<SoundName, (c: AudioContext, out: AudioNode, t: number) => 
     { f: 120, at: 0.45, d: 0.5, type: 'square', v: 0.14 },
     { f: 127, at: 0.45, d: 0.5, type: 'square', v: 0.14 },
   ], 900),
+  // Someone put a barang on someone: a wobbly, sinking tritone over a low drone.
+  barang: (c, out, t) => tones(c, out, t, [
+    { f: 61.7, at: 0, d: 1.7, v: 0.22 },
+    { f: 246.9, at: 0, d: 0.5, type: 'triangle', v: 0.18, vib: [7, 8] },
+    { f: 174.6, at: 0.45, d: 1.25, type: 'triangle', v: 0.18, vib: [5, 10], to: 155 },
+  ], 1200),
   // The island opened or the game ended: a short fanfare.
   fanfare: (c, out, t) => tones(c, out, t, [
     { f: 523.3, at: 0, d: 0.16, type: 'sawtooth', v: 0.16 },

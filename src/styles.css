@@ -154,3 +154,14 @@ button.link.danger-link { color: var(--bad); margin-top: 0.6em; }
 .icon-btn.off { opacity: 0.35; filter: grayscale(1); }
 .corner { display: flex; justify-content: flex-end; }
 .next-drop { margin: 0.2em 0 0.1em; color: var(--kuya); font-size: 0.9rem; }
+
+/* Barang: the voodoo doll, curses on you, and barang posts in the feed. */
+.quest.doll { border-left-color: var(--secret); background: linear-gradient(160deg, #2a1424, var(--surface) 60%); }
+.quest.doll .kind { color: var(--secret); }
+.quest.doll select { width: 100%; margin: 0.2em 0 0.7em; }
+.quest.barang { border-left-color: #a3e635; background: linear-gradient(160deg, #18240f, var(--surface) 60%); }
+.quest.barang .kind { color: #a3e635; }
+.quest.barang.late { border-left-color: var(--bad); }
+.quest.barang.late .kind { color: var(--bad); }
+.doll-line { color: var(--muted); font-size: 0.85rem; margin: 0.2em 0 0.4em; }
+.feed .barang-post { border-left: 3px solid #a3e635; }

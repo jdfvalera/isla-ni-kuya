@@ -1,5 +1,8 @@
 import type { Store, Tx, WithId } from './backend';
-import { DIFFICULTY_ODDS, KUYA_DROP_HOURS, KUYA_HOURS, QUESTS, type Proof, type QuestKind, type QuestTemplate } from './quests';
+import {
+  BARANG, DIFFICULTY_ODDS, KENNETH, KUYA_DROP_HOURS, KUYA_HOURS, QUESTS, RITUALS,
+  type Proof, type QuestKind, type QuestTemplate,
+} from './quests';
 
 // One game for the whole group. Players sign up with a name and a 4-digit PIN. Each phone's
 // anonymous sign-in is linked to a player by a login doc, which security rules only accept with
@@ -114,6 +117,34 @@ export interface DoneEvent {
   skipped?: boolean;
   /** Skipped because a Kuya's task ran out of time. */
   late?: boolean;
+  /** About a barang: breaking one, or saying sorry instead (with skipped). */
+  barang?: boolean;
+}
+
+/** The voodoo doll. There's one on the island, passed along by each barang. */
+export interface Doll {
+  holder: string;
+  since: number;
+  /** When it backfires on the holder if they haven't used it. */
+  dueAt: number;
+  /** Who put a barang on the holder ('' if Kuya handed it over). The holder can't curse them back. */
+  from: string;
+  /** Counts hand-offs; curse n is the one that sent the doll to its nth holder. */
+  round: number;
+}
+
+export interface Curse {
+  /** Who cast it, or '' when the doll backfired on someone who held it too long. */
+  by: string;
+  target: string;
+  ritual: string;
+  at: number;
+  /** Break it by then, or say sorry to Kuya. */
+  dueAt: number;
+  status: 'active' | 'broken' | 'sorry';
+  backfire?: boolean;
+  /** The feed post for breaking it or saying sorry. */
+  eventId?: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = { handSize: 4 };
@@ -128,6 +159,9 @@ export const paths = {
   login: (uid: string) => `${gamePath}/logins/${uid}`,
   hand: (pid: string) => `${gamePath}/hands/${pid}`,
   event: (id: string) => `${gamePath}/events/${id}`,
+  doll: `${gamePath}/barang/doll`,
+  curses: `${gamePath}/curses`,
+  curse: (id: string) => `${gamePath}/curses/${id}`,
 };
 
 /** A player's id comes from their name, so names are unique ("Ana" and "ana" are the same person). */
@@ -214,8 +248,11 @@ function draw(hand: Hand, players: WithId<Player>[], me: string, drop?: number):
   const others = players.filter((p) => p.id !== me);
   const inHand = new Set(hand.quests.map((q) => q.templateId));
   const kuyaOnly = drop !== undefined;
+  // Not Kenneth quests need Kenneth on the island, and he doesn't get them himself.
+  const kennethQuests = !KENNETH.test(me) && players.some((p) => KENNETH.test(p.id));
   const usable = (q: QuestTemplate) => kuyaOnly === (q.kind === 'kuya' && !q.secret)
-    && !inHand.has(q.id) && (others.length > 0 || !q.text.includes('{target}'));
+    && !inHand.has(q.id) && (others.length > 0 || !q.text.includes('{target}'))
+    && (!q.aboutKenneth || kennethQuests);
 
   // Unseen quests per difficulty; a difficulty whose deck is used up gets reshuffled.
   const levels = ([1, 2, 3] as const).map((level) => {
@@ -393,13 +430,16 @@ export async function setMediaUploaded(store: Store, eventId: string, mediaId: s
 }
 
 /**
- * Admin only: wipe a test run and go back to the lobby. Points, sorries, hands and the feed reset;
+ * Admin only: wipe a test run and go back to the lobby. Points, sorries, hands, the feed, the voodoo
+ * doll and curses reset;
  * sign-ups and PINs stay. Photos and videos already in Google Drive stay there too.
  */
-export async function resetGame(store: Store, players: WithId<Player>[], eventIds: string[]) {
+export async function resetGame(store: Store, players: WithId<Player>[], eventIds: string[], curseIds: string[] = []) {
   const game = await store.get<Game>(gamePath);
   if (!game) return;
   const writes: ((tx: Tx) => void)[] = [
+    (tx: Tx) => tx.delete(paths.doll),
+    ...curseIds.map((id) => (tx: Tx) => tx.delete(paths.curse(id))),
     ...eventIds.map((id) => (tx: Tx) => tx.delete(paths.event(id))),
     ...players.map((p) => (tx: Tx) => tx.delete(paths.hand(p.id))),
     ...players.map((p) => (tx: Tx) => tx.update(paths.player(p.id), { score: 0, sorries: 0 })),
@@ -410,6 +450,117 @@ export async function resetGame(store: Store, players: WithId<Player>[], eventId
   }
   // Close the island last: if a step above fails, the game stays as it was and reset can be retried.
   if (game.status !== 'lobby') await store.update(gamePath, { status: 'lobby' });
+}
+
+// ── Barang ───────────────────────────────────────────────────────────────
+
+/** `hours` from `start`, not counting the doll's sleep from midnight to BARANG.WAKES_AT (Manila). */
+export function awakeDeadline(start: number, hours: number): number {
+  let t = start;
+  let left = hours * HOUR;
+  for (;;) {
+    const midnight = Math.floor((t + MANILA) / DAY) * DAY - MANILA;
+    t = Math.max(t, midnight + BARANG.WAKES_AT * HOUR);
+    const chunk = Math.min(left, midnight + DAY - t);
+    t += chunk;
+    left -= chunk;
+    if (left <= 0) return t;
+    t = midnight + DAY;
+  }
+}
+
+const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
+
+/** Admin's app, when the island opens: Kuya hands the voodoo doll to a random islander. */
+export async function giveDoll(store: Store, players: WithId<Player>[], now = Date.now()) {
+  if (players.length < 2) return;
+  await store.transact(async (tx) => {
+    if (await tx.get(paths.doll)) return;
+    const doll: Doll = {
+      holder: pick(players).id, since: now, dueAt: awakeDeadline(now, BARANG.HOLD_HOURS), from: '', round: 0,
+    };
+    tx.set(paths.doll, doll);
+  });
+}
+
+function newCurse(by: string, target: string, now: number, backfire: boolean): Curse {
+  return {
+    by, target, ritual: pick(RITUALS), at: now, dueAt: awakeDeadline(now, BARANG.BREAK_HOURS), status: 'active',
+    ...(backfire && { backfire: true }),
+  };
+}
+
+/** The doll's holder puts a barang on another islander, who gets the doll next. */
+export async function castBarang(store: Store, pid: string, target: string, now = Date.now()) {
+  await store.transact(async (tx) => {
+    const game = await tx.get<Game>(gamePath);
+    const doll = await tx.get<Doll>(paths.doll);
+    const victim = await tx.get<Player>(paths.player(target));
+    if (game?.status !== 'playing') throw new Error('The game is not running.');
+    if (doll?.holder !== pid) throw new Error("You don't have the voodoo doll anymore.");
+    if (target === pid) throw new Error("You can't put a barang on yourself.");
+    if (target === doll.from) throw new Error("You can't curse back whoever cursed you.");
+    if (!victim) throw new Error("That islander isn't here anymore.");
+    const round = doll.round + 1;
+    tx.set(paths.curse(String(round)), newCurse(pid, target, now, false));
+    const next: Doll = { holder: target, since: now, dueAt: awakeDeadline(now, BARANG.HOLD_HOURS), from: pid, round };
+    tx.set(paths.doll, next);
+  });
+}
+
+/**
+ * Anyone's app, once the holder has kept the doll too long: the barang backfires on them, and Kuya
+ * hands the doll to someone else. Safe to call from several phones at once.
+ */
+export async function backfire(store: Store, players: WithId<Player>[], now = Date.now()) {
+  await store.transact(async (tx) => {
+    const game = await tx.get<Game>(gamePath);
+    const doll = await tx.get<Doll>(paths.doll);
+    if (game?.status !== 'playing' || !doll || now < doll.dueAt) return;
+    const others = players.filter((p) => p.id !== doll.holder);
+    if (others.length === 0) return;
+    const round = doll.round + 1;
+    tx.set(paths.curse(String(round)), newCurse('', doll.holder, now, true));
+    const next: Doll = {
+      holder: pick(others).id, since: now, dueAt: awakeDeadline(now, BARANG.HOLD_HOURS), from: '', round,
+    };
+    tx.set(paths.doll, next);
+  });
+}
+
+/** Break a barang with proof of the ritual. Posts to the feed; returns the post's id for uploads. */
+export async function breakCurse(store: Store, pid: string, curseId: string, media: Media[], caption: string): Promise<string> {
+  const eventId = store.newId();
+  await store.transact(async (tx) => {
+    const curse = await tx.get<Curse>(paths.curse(curseId));
+    if (!curse || curse.target !== pid || curse.status !== 'active') throw new Error('That barang is already gone.');
+    if (Date.now() > curse.dueAt) throw new Error("Time's up on that barang. Say sorry to Kuya instead.");
+    const event: DoneEvent = {
+      byPid: pid, text: curse.ritual, points: 0, kind: 'kuya', media, at: Date.now(), barang: true,
+      ...(caption && { caption }),
+    };
+    tx.update(paths.curse(curseId), { status: 'broken', eventId });
+    tx.set(paths.event(eventId), event);
+  });
+  return eventId;
+}
+
+/** Skip the ritual (or run out of time) and say sorry to Kuya instead. Counts as a sorry. */
+export async function sorryForCurse(store: Store, pid: string, curseId: string, media: Media[]): Promise<string> {
+  const eventId = store.newId();
+  await store.transact(async (tx) => {
+    const curse = await tx.get<Curse>(paths.curse(curseId));
+    const me = await tx.get<Player>(paths.player(pid));
+    if (!curse || curse.target !== pid || curse.status !== 'active' || !me) throw new Error('That barang is already gone.');
+    const event: DoneEvent = {
+      byPid: pid, text: curse.ritual, points: 0, kind: 'kuya', media, at: Date.now(), barang: true, skipped: true,
+      ...(Date.now() > curse.dueAt && { late: true }),
+    };
+    tx.update(paths.curse(curseId), { status: 'sorry', eventId });
+    tx.update(paths.player(pid), { sorries: (me.sorries ?? 0) + 1 });
+    tx.set(paths.event(eventId), event);
+  });
+  return eventId;
 }
 
 /** Admin only: void a claimed quest (for disputes). */

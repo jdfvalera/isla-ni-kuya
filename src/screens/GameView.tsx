@@ -4,9 +4,9 @@ import AudioToggles from '../AudioToggles';
 import { DIFFICULTY_ODDS, KUYA_DROP_HOURS, KUYA_HOURS, SORRY_LINES } from '../quests';
 import { play } from '../sounds';
 import {
-  completeQuest, endGame, ensureHand, GAME, isLate, logOut, needsDeal, nextDrop, paths, ranked, removePlayer, resetGame,
-  skipWithSorry, startGame, undoEvent, weakest,
-  type DoneEvent, type Game, type GameStatus, type Hand, type Media, type Player, type Quest,
+  backfire, breakCurse, castBarang, completeQuest, endGame, ensureHand, GAME, giveDoll, isLate, logOut, needsDeal,
+  nextDrop, paths, ranked, removePlayer, resetGame, skipWithSorry, sorryForCurse, startGame, undoEvent, weakest,
+  type Curse, type Doll, type DoneEvent, type Game, type GameStatus, type Hand, type Media, type Player, type Quest,
 } from '../game';
 import {
   driveThumb, enqueue, gameFolderUrl, localPreview, MAX_BYTES, retry, uploadsEnabled, useUploads, type UploadState,
@@ -20,20 +20,25 @@ export default function GameView({ store, pid, onLogOut }: Props) {
   const [playersLoaded, setPlayersLoaded] = useState(false);
   const [events, setEvents] = useState<WithId<DoneEvent>[]>([]);
   const [hand, setHand] = useState<Hand | null>(null);
+  const [doll, setDoll] = useState<Doll | null | undefined>(undefined);
+  const [curses, setCurses] = useState<WithId<Curse>[]>([]);
 
   useEffect(() => {
     const u1 = store.watchDoc<Game>(paths.game, setGame);
     const u2 = store.watchCollection<Player>(paths.players, (p) => { setPlayers(p); setPlayersLoaded(true); });
     const u3 = store.watchCollection<DoneEvent>(paths.events, (e) => setEvents(e.sort((a, b) => b.at - a.at)));
     const u4 = store.watchDoc<Hand>(paths.hand(pid), setHand);
-    return () => { u1(); u2(); u3(); u4(); };
+    const u5 = store.watchDoc<Doll>(paths.doll, setDoll);
+    const u6 = store.watchCollection<Curse>(paths.curses, (c) => setCurses(c.sort((a, b) => b.at - a.at)));
+    return () => { u1(); u2(); u3(); u4(); u5(); u6(); };
   }, [store, pid]);
 
   const me = players.find((p) => p.id === pid);
   const isAdmin = game?.adminPid === pid;
   const names = useMemo(() => Object.fromEntries(players.map((p) => [p.id, p.name])), [players]);
   // Points or feed left over from a test run while the island is closed: offer the reset again.
-  const leftovers = !!game && (events.length > 0 || players.some((p) => p.score !== 0 || (p.sorries ?? 0) !== 0));
+  const leftovers = !!game && (events.length > 0 || curses.length > 0 || !!doll
+    || players.some((p) => p.score !== 0 || (p.sorries ?? 0) !== 0));
 
   // Deal my hand once the game is running, and Kuya's tasks when a drop time comes.
   const now = useNow(30_000);
@@ -44,7 +49,19 @@ export default function GameView({ store, pid, onLogOut }: Props) {
     ensureHand(store, pid, players, game).finally(() => (dealing.current = false));
   }, [game, me, hand, players, store, pid, now]);
 
-  useGameSounds(game?.status, events, hand, pid, now);
+  // Barang: the admin's app hands out the voodoo doll when the island opens, and any app passes it on
+  // when the holder has kept it too long.
+  const barangBusy = useRef(false);
+  useEffect(() => {
+    if (game?.status !== 'playing' || doll === undefined || barangBusy.current) return;
+    const job = doll === null ? (isAdmin ? giveDoll(store, players) : null)
+      : now >= doll.dueAt ? backfire(store, players) : null;
+    if (!job) return;
+    barangBusy.current = true;
+    job.catch(() => {}).finally(() => (barangBusy.current = false));
+  }, [game?.status, doll, isAdmin, players, store, now]);
+
+  useGameSounds(game?.status, events, hand, curses, pid, now);
 
   const leave = async () => {
     if (!confirm('Log out on this phone? You can log back in with your name and PIN.')) return;
@@ -73,9 +90,11 @@ export default function GameView({ store, pid, onLogOut }: Props) {
       </header>
 
       {game.status === 'lobby' && <Lobby {...{ store, game, players, pid, isAdmin }} />}
-      {game.status === 'playing' && <Play {...{ store, pid, game, players, me, hand, events, names, isAdmin, now }} />}
-      {game.status === 'ended' && <Ended {...{ store, players, events, names, pid }} />}
-      {isAdmin && (game.status !== 'lobby' || leftovers) && <ResetLink store={store} players={players} events={events} />}
+      {game.status === 'playing' && (
+        <Play {...{ store, pid, game, players, me, hand, events, names, isAdmin, now, doll: doll ?? null, curses }} />
+      )}
+      {game.status === 'ended' && <Ended {...{ store, players, events, curses, names, pid }} />}
+      {isAdmin && (game.status !== 'lobby' || leftovers) && <ResetLink {...{ store, players, events, curses }} />}
 
       <button className="link block" onClick={leave}>Log out</button>
     </main>
@@ -101,7 +120,8 @@ function Lobby({ store, game, players, pid, isAdmin }: {
         <p className="muted small">
           You'll get {game.settings.handSize} side quests at a time. Kuya also deals each of you a task at {dropTimes}
           every day, and you have {kuyaHours} to finish it. Skip anything you don't want, but every skip, or every
-          Kuya's task you run out of time on, means a selfie video saying sorry to Kuya, and everyone sees it.
+          Kuya's task you run out of time on, means a selfie video saying sorry to Kuya, and everyone sees it. And
+          watch out for the voodoo doll 🪆: whoever has it can put a barang on you.
         </p>
         <button onClick={share}>{copied ? 'Link copied!' : 'Invite the others'}</button>
       </div>
@@ -120,16 +140,18 @@ function Lobby({ store, game, players, pid, isAdmin }: {
 }
 
 /** Admin only: wipe a test run and go back to the lobby. */
-function ResetLink({ store, players, events }: { store: Store; players: WithId<Player>[]; events: WithId<DoneEvent>[] }) {
+function ResetLink({ store, players, events, curses }: {
+  store: Store; players: WithId<Player>[]; events: WithId<DoneEvent>[]; curses: WithId<Curse>[];
+}) {
   const [busy, setBusy] = useState(false);
   const reset = async () => {
     if (!confirm(
-      'Reset the game? Everyone goes back to 0 points and 0 sorries, the feed is wiped, and the island closes '
+      'Reset the game? Everyone goes back to 0 points and 0 sorries, the feed, voodoo doll and curses are wiped, and the island closes '
       + 'until you open it again. Sign-ups and PINs stay. Photos already in Google Drive stay there.',
     )) return;
     setBusy(true);
     try {
-      await resetGame(store, players, events.map((e) => e.id));
+      await resetGame(store, players, events.map((e) => e.id), curses.map((c) => c.id));
     } catch (e) {
       alert((e as { code?: string }).code === 'permission-denied'
         ? "Reset was blocked by Firebase. The rules there are out of date: paste firestore.rules into Firebase console → Firestore → Rules and tap Publish, then try again."
@@ -140,9 +162,11 @@ function ResetLink({ store, players, events }: { store: Store; players: WithId<P
   return <button className="link block danger-link" disabled={busy} onClick={reset}>{busy ? 'Resetting…' : 'Reset the game (after a test run)'}</button>;
 }
 
-function Roster({ store, players, pid, isAdmin, adminPid, scores = false }: {
+function Roster({ store, players, pid, isAdmin, adminPid, scores = false, doll = null, curses = [] }: {
   store: Store; players: WithId<Player>[]; pid: string; isAdmin: boolean; adminPid: string; scores?: boolean;
+  doll?: Doll | null; curses?: WithId<Curse>[];
 }) {
+  const cursed = new Set(curses.filter((c) => c.status === 'active').map((c) => c.target));
   const list = scores ? ranked(players) : [...players].sort((a, b) => a.joinedAt - b.joinedAt);
   const remove = (p: WithId<Player>) =>
     confirm(`Remove ${p.name}? They lose their points, and the name becomes free to sign up again.`) && removePlayer(store, p.id);
@@ -153,6 +177,8 @@ function Roster({ store, players, pid, isAdmin, adminPid, scores = false }: {
           <span>
             {scores && <span className="rank">{i + 1}</span>}
             {p.name}
+            {doll?.holder === p.id && <span title="Has the voodoo doll"> 🪆</span>}
+            {cursed.has(p.id) && <span title="Under a barang"> 🪲</span>}
             {p.id === pid && <span className="tag">you</span>}
             {isAdmin && p.id === adminPid && <span className="tag">admin</span>}
           </span>
@@ -170,10 +196,13 @@ function Roster({ store, players, pid, isAdmin, adminPid, scores = false }: {
 const seenKey = `sq:seen:${GAME}`;
 const loadSeen = () => { try { return Number(localStorage.getItem(seenKey)) || 0; } catch { return 0; } };
 
-function Play({ store, pid, game, players, me, hand, events, names, isAdmin, now }: {
+function Play({ store, pid, game, players, me, hand, events, names, isAdmin, now, doll, curses }: {
   store: Store; pid: string; game: Game; players: WithId<Player>[]; me: WithId<Player>; hand: Hand | null;
   events: WithId<DoneEvent>[]; names: Record<string, string>; isAdmin: boolean; now: number;
+  doll: Doll | null; curses: WithId<Curse>[];
 }) {
+  const [breaking, setBreaking] = useState<WithId<Curse> | null>(null);
+  const [owing, setOwing] = useState<WithId<Curse> | null>(null);
   const [tab, setTab] = useState<'quests' | 'scores' | 'feed'>('quests');
   const [finishing, setFinishing] = useState<Quest | null>(null);
   const [skipping, setSkipping] = useState<Quest | null>(null);
@@ -185,14 +214,15 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin, now
     (a.drop === undefined ? 1 : 0) - (b.drop === undefined ? 1 : 0) || (a.dueAt ?? 0) - (b.dueAt ?? 0)), [hand]);
 
   // Unread feed items: quests others finished since I last opened the feed.
-  const unread = events.filter((e) => !e.undone && e.byPid !== pid && e.at > seen).length;
+  const unread = events.filter((e) => !e.undone && e.byPid !== pid && e.at > seen).length
+    + curses.filter((c) => c.by !== pid && c.at > seen).length;
   useEffect(() => {
-    if (tab !== 'feed' || events.length === 0) return;
-    const latest = events[0].at;
+    const latest = Math.max(events[0]?.at ?? 0, curses[0]?.at ?? 0);
+    if (tab !== 'feed' || latest === 0) return;
     if (latest <= seen) return;
     setSeen(latest);
     try { localStorage.setItem(seenKey, String(latest)); } catch { /* ignore */ }
-  }, [tab, events, seen]);
+  }, [tab, events, curses, seen]);
 
   const toggleReveal = (key: string) => {
     const next = new Set(revealed);
@@ -212,7 +242,8 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin, now
 
       {tab === 'quests' && (
         <>
-          <p className="next-drop">📺 Kuya's next task: <b>{dropLabel(nextDrop(now), now)}</b></p>
+          <BarangPanel {...{ store, pid, doll, curses, players, names, now }} onBreak={setBreaking} onSorry={setOwing} />
+          <p className="next-drop">📺 Kuya's next task: <b>{clockLabel(nextDrop(now), now)}</b></p>
           <p className="muted small">
             Odds: {pct(1)} easy · {pct(2)} medium · {pct(3)} hard · Kuya's tasks: {kuyaHours} · Skipping costs a sorry video 🙇
           </p>
@@ -261,11 +292,11 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin, now
         </>
       )}
 
-      {tab === 'scores' && <Roster scores {...{ store, players, pid, isAdmin, adminPid: game.adminPid }} />}
+      {tab === 'scores' && <Roster scores {...{ store, players, pid, isAdmin, adminPid: game.adminPid, doll, curses }} />}
       {tab === 'feed' && (
         <>
           <FolderLink store={store} />
-          <Feed {...{ events, names, canUndo: isAdmin, onUndo: (id) => undoEvent(store, id) }} />
+          <Feed {...{ events, curses, names, canUndo: isAdmin, onUndo: (id) => undoEvent(store, id) }} />
         </>
       )}
 
@@ -315,6 +346,47 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin, now
           }}
         />
       )}
+
+      {breaking && (
+        <DoneDialog
+          barang
+          quest={{ key: breaking.id, templateId: '', text: breaking.ritual, points: 0, kind: 'kuya', proof: 'video' }}
+          onCancel={() => setBreaking(null)}
+          onClaim={async (files, caption) => {
+            const media: Media[] = files.map((f) => ({ id: store.newId(), kind: isVideo(f) ? 'video' : 'image' }));
+            const eventId = await breakCurse(store, pid, breaking.id, media, caption);
+            play('done');
+            await enqueue(files.map((file, i) => ({
+              id: media[i].id, code: GAME, eventId, uid: store.uid, player: me.name,
+              quest: `Broke the barang – ${breaking.ritual}`, points: 0, file, name: file.name, type: file.type,
+              size: file.size, createdAt: Date.now(), offset: 0,
+            })));
+            setBreaking(null);
+          }}
+        />
+      )}
+
+      {owing && (
+        <SorryDialog
+          barang
+          quest={{ key: owing.id, templateId: '', text: owing.ritual, points: 0, kind: 'kuya' }}
+          late={now > owing.dueAt}
+          onCancel={() => setOwing(null)}
+          onSkip={async (video) => {
+            const media: Media[] = video ? [{ id: store.newId(), kind: 'video' }] : [];
+            const eventId = await sorryForCurse(store, pid, owing.id, media);
+            play('sorry');
+            if (video) {
+              await enqueue([{
+                id: media[0].id, code: GAME, eventId, uid: store.uid, player: me.name,
+                quest: "Sorry Kuya – didn't break the barang", points: 0,
+                file: video, name: video.name, type: video.type, size: video.size, createdAt: Date.now(), offset: 0,
+              }]);
+            }
+            setOwing(null);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -325,7 +397,7 @@ const hourLabel = (h: number) => (h === 12 ? '12 NN' : `${h % 12 || 12} ${h < 12
 const dropTimes = KUYA_DROP_HOURS.map(hourLabel).join(', ').replace(/, ([^,]*)$/, ' and $1');
 
 /** "3:00 PM" today, or "tomorrow 10:00 AM", in Manila time. */
-function dropLabel(t: number, now: number) {
+function clockLabel(t: number, now: number) {
   const opts = { timeZone: 'Asia/Manila' } as const;
   const time = new Date(t).toLocaleTimeString('en-US', { ...opts, hour: 'numeric', minute: '2-digit' });
   const day = (x: number) => new Date(x).toLocaleDateString('en-US', opts);
@@ -336,10 +408,20 @@ function dropLabel(t: number, now: number) {
  * Sounds for things that happen while the app is open: the island opening or closing, Kuya
  * dealing a task, a Kuya's task running out of time, and other people's posts.
  */
-function useGameSounds(status: GameStatus | undefined, events: WithId<DoneEvent>[], hand: Hand | null, pid: string, now: number) {
+function useGameSounds(
+  status: GameStatus | undefined, events: WithId<DoneEvent>[], hand: Hand | null, curses: WithId<Curse>[],
+  pid: string, now: number,
+) {
   const since = useRef(Date.now());
-  const last = useRef<{ status?: GameStatus; events: Set<string>; cards?: Set<string>; late: Set<string> }>(
-    { events: new Set(), late: new Set() });
+  const last = useRef<{ status?: GameStatus; events: Set<string>; curses: Set<string>; cards?: Set<string>; late: Set<string> }>(
+    { events: new Set(), curses: new Set(), late: new Set() });
+
+  useEffect(() => {
+    const p = last.current;
+    const fresh = curses.filter((c) => !p.curses.has(c.id) && c.at > since.current);
+    curses.forEach((c) => p.curses.add(c.id));
+    if (fresh.length > 0) play('barang');
+  }, [curses]);
 
   useEffect(() => {
     const p = last.current;
@@ -392,8 +474,8 @@ const kindLabel = (q: { kind: string; secret?: boolean }) =>
 const isVideo = (f: File) => f.type.startsWith('video/') || /\.(mov|mp4|m4v|webm|3gp)$/i.test(f.name);
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
 
-function DoneDialog({ quest, onCancel, onClaim }: {
-  quest: Quest; onCancel: () => void; onClaim: (files: File[], caption: string) => Promise<void>;
+function DoneDialog({ quest, barang = false, onCancel, onClaim }: {
+  quest: Quest; barang?: boolean; onCancel: () => void; onClaim: (files: File[], caption: string) => Promise<void>;
 }) {
   const [files, setFiles] = useState<File[]>([]);
   const [caption, setCaption] = useState('');
@@ -424,7 +506,7 @@ function DoneDialog({ quest, onCancel, onClaim }: {
   return (
     <div className="overlay" onClick={busy ? undefined : onCancel}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
-        <h3>Quest done? 🎉</h3>
+        <h3>{barang ? 'Break the barang 🪲' : 'Quest done? 🎉'}</h3>
         <p className="muted">{quest.text}</p>
 
         {uploadsEnabled ? (
@@ -454,7 +536,8 @@ function DoneDialog({ quest, onCancel, onClaim }: {
         <div className="row">
           <button onClick={onCancel} disabled={busy}>Cancel</button>
           <button className="primary" disabled={needsProof || busy} onClick={claim}>
-            {busy ? 'Claiming…' : needsProof ? 'Add proof first' : `Claim ${quest.points} pt${quest.points > 1 ? 's' : ''}`}
+            {busy ? 'Sending…' : needsProof ? 'Add proof first' : barang ? 'Break it'
+              : `Claim ${quest.points} pt${quest.points > 1 ? 's' : ''}`}
           </button>
         </div>
       </div>
@@ -468,8 +551,8 @@ const randomLine = (not?: string) => {
 };
 
 /** Skipping costs a selfie video saying sorry to Kuya. It goes on the feed and into Drive. */
-function SorryDialog({ quest, late, onCancel, onSkip }: {
-  quest: Quest; late: boolean; onCancel: () => void; onSkip: (video: File | null) => Promise<void>;
+function SorryDialog({ quest, late, barang = false, onCancel, onSkip }: {
+  quest: Quest; late: boolean; barang?: boolean; onCancel: () => void; onSkip: (video: File | null) => Promise<void>;
 }) {
   const [line, setLine] = useState(() => randomLine());
   const [video, setVideo] = useState<File | null>(null);
@@ -503,7 +586,8 @@ function SorryDialog({ quest, late, onCancel, onSkip }: {
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <h3>{late ? "Time's up ⏰" : 'Say sorry to Kuya 🙇'}</h3>
         <p className="muted small">
-          {late ? 'Ran out of time on' : 'Skipping'}: {quest.secret ? 'your secret task' : quest.text}
+          {barang ? (late ? 'Ran out of time to break the barang' : 'Not doing the ritual')
+            : late ? 'Ran out of time on' : 'Skipping'}: {quest.secret ? 'your secret task' : quest.text}
         </p>
         <p>
           {uploadsEnabled
@@ -577,21 +661,40 @@ function FolderLink({ store }: { store: Store }) {
   return <a className="folder-link" href={url} target="_blank" rel="noreferrer">📁 Open the shared Drive folder</a>;
 }
 
-function Feed({ events, names, canUndo, onUndo }: {
-  events: WithId<DoneEvent>[]; names: Record<string, string>; canUndo: boolean; onUndo: (id: string) => void;
+type FeedItem = { at: number } & ({ event: WithId<DoneEvent> } | { curse: WithId<Curse> });
+
+function Feed({ events, curses = [], names, canUndo, onUndo }: {
+  events: WithId<DoneEvent>[]; curses?: WithId<Curse>[]; names: Record<string, string>; canUndo: boolean;
+  onUndo: (id: string) => void;
 }) {
   const uploads = useUploads();
-  if (events.length === 0) return <p className="muted center-text">No quests done yet. Go explore!</p>;
+  const items: FeedItem[] = [
+    ...events.map((e) => ({ at: e.at, event: e })),
+    ...curses.map((c) => ({ at: c.at, curse: c })),
+  ].sort((a, b) => b.at - a.at);
+  if (items.length === 0) return <p className="muted center-text">No quests done yet. Go explore!</p>;
   return (
     <ul className="feed">
-      {events.map((e) => (
-        <li key={e.id} className={`card ${e.undone ? 'undone' : ''}${e.skipped ? ' sorry' : ''}`}>
+      {items.map((item) => ('curse' in item ? <CursePost key={`c${item.curse.id}`} curse={item.curse} names={names} /> : (() => {
+        const e = item.event;
+        return (
+        <li key={e.id} className={`card ${e.undone ? 'undone' : ''}${e.skipped ? ' sorry' : ''}${e.barang ? ' barang-post' : ''}`}>
           {e.skipped ? (
             <>
               <div className="row between">
                 <span><b>{names[e.byPid] ?? '?'}</b> <span className="muted small">🙇 said sorry to Kuya</span></span>
               </div>
-              <p className="feed-text">{e.late ? '⏰ Ran out of time on' : 'Skipped'} {e.text}</p>
+              <p className="feed-text">
+                {e.barang ? (e.late ? "⏰ Ran out of time to break the barang" : "Didn't break the barang") : e.late ? '⏰ Ran out of time on' : 'Skipped'}
+                {e.barang ? '' : ` ${e.text}`}
+              </p>
+            </>
+          ) : e.barang ? (
+            <>
+              <div className="row between">
+                <span><b>{names[e.byPid] ?? '?'}</b> <span className="muted small">✨ broke the barang</span></span>
+              </div>
+              <p className="feed-text">{e.text}</p>
             </>
           ) : (
             <>
@@ -610,14 +713,108 @@ function Feed({ events, names, canUndo, onUndo }: {
           )}
           <div className="row between">
             <span className="muted small">{timeAgo(e.at)}</span>
-            {canUndo && !e.undone && !e.skipped && (
+            {canUndo && !e.undone && !e.skipped && !e.barang && (
               <button className="link" onClick={() => confirm('Void this quest and take the points back?') && onUndo(e.id)}>void</button>
             )}
             {e.undone && <span className="tag">voided</span>}
           </div>
         </li>
-      ))}
+        );
+      })()))}
     </ul>
+  );
+}
+
+function CursePost({ curse: c, names }: { curse: WithId<Curse>; names: Record<string, string> }) {
+  const left = c.dueAt - Date.now();
+  return (
+    <li className="card barang-post">
+      <p className="feed-text">
+        🪲 {c.backfire
+          ? <><b>{names[c.target] ?? '?'}</b> held the voodoo doll too long. The barang backfired!</>
+          : <><b>{names[c.by] ?? '?'}</b> put a barang on <b>{names[c.target] ?? '?'}</b></>}
+      </p>
+      <div className="row between">
+        <span className="muted small">{timeAgo(c.at)}</span>
+        <span className="muted small">
+          {c.status === 'broken' ? '✨ Broken' : c.status === 'sorry' ? '🙇 Said sorry instead'
+            : left > 0 ? `⏳ ${timeLeft(left)} to break it` : "⏰ Time's up"}
+        </span>
+      </div>
+    </li>
+  );
+}
+
+/** The voodoo doll and any barang on me, at the top of the quests tab. */
+function BarangPanel({ store, pid, doll, curses, players, names, now, onBreak, onSorry }: {
+  store: Store; pid: string; doll: Doll | null; curses: WithId<Curse>[]; players: WithId<Player>[];
+  names: Record<string, string>; now: number; onBreak: (c: WithId<Curse>) => void; onSorry: (c: WithId<Curse>) => void;
+}) {
+  const [target, setTarget] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mine = curses.filter((c) => c.target === pid && c.status === 'active');
+  const holding = doll?.holder === pid;
+  const choices = players.filter((p) => p.id !== pid && p.id !== doll?.from);
+
+  const cast = async () => {
+    const victim = players.find((p) => p.id === target);
+    if (!victim || !confirm(`Put a barang on ${victim.name}? They get the voodoo doll next.`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await castBarang(store, pid, target);
+      setTarget('');
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy(false);
+  };
+
+  return (
+    <>
+      {mine.map((c) => {
+        const late = now > c.dueAt;
+        return (
+          <article key={c.id} className={`quest barang${late ? ' late' : ''}`}>
+            <div className="quest-head">
+              <span className="kind">{late ? "⏰ Time's up" : '🪲 Barang!'}</span>
+            </div>
+            <p>{c.backfire ? 'You held the voodoo doll too long. The barang backfired on you!'
+              : `${names[c.by] ?? 'Someone'} put a barang on you!`}</p>
+            <div className="proof">Break it on camera: <b>{c.ritual}</b></div>
+            {!late && <div className={`due${c.dueAt - now < 30 * 60_000 ? ' soon' : ''}`}>⏳ {timeLeft(c.dueAt - now)} left</div>}
+            <div className="row">
+              {!late && <button className="primary" onClick={() => onBreak(c)}>Break it</button>}
+              <button className={late ? 'primary' : ''} onClick={() => onSorry(c)}>
+                {late ? 'Say sorry to Kuya 🙇' : 'Say sorry instead'}
+              </button>
+            </div>
+          </article>
+        );
+      })}
+      {holding && doll && (
+        <article className="quest doll">
+          <div className="quest-head">
+            <span className="kind">🪆 Voodoo doll</span>
+            <span className="pts">⏳ {timeLeft(doll.dueAt - now)}</span>
+          </div>
+          <p>You have the voodoo doll. Put a barang on someone by {clockLabel(doll.dueAt, now)}, or it backfires on you.</p>
+          {doll.from && <div className="proof muted small">You can't curse back {names[doll.from] ?? 'whoever cursed you'}.</div>}
+          <select value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">Pick an islander…</option>
+            {choices.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          {error && <p className="error">{error}</p>}
+          <button className="primary" disabled={!target || busy} onClick={cast}>
+            {busy ? 'Cursing…' : 'Put a barang on them 🪲'}
+          </button>
+        </article>
+      )}
+      {!holding && doll && (
+        <p className="doll-line">🪆 {names[doll.holder] ?? 'Someone'} has the voodoo doll. Be nice to them.</p>
+      )}
+    </>
   );
 }
 
@@ -654,12 +851,13 @@ function timeAgo(at: number) {
   return new Date(at).toLocaleDateString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
-function Ended({ store, players, events, names, pid }: {
-  store: Store; players: WithId<Player>[]; events: WithId<DoneEvent>[]; names: Record<string, string>; pid: string;
+function Ended({ store, players, events, curses, names, pid }: {
+  store: Store; players: WithId<Player>[]; events: WithId<DoneEvent>[]; curses: WithId<Curse>[];
+  names: Record<string, string>; pid: string;
 }) {
   const top = ranked(players)[0];
   const weak = weakest(players);
-  const done = events.filter((e) => !e.undone && !e.skipped).length;
+  const done = events.filter((e) => !e.undone && !e.skipped && !e.barang).length;
   return (
     <section>
       <div className="card center-text">
@@ -677,7 +875,7 @@ function Ended({ store, players, events, names, pid }: {
       <h2>Final scores</h2>
       <Roster scores {...{ store, players, pid, isAdmin: false, adminPid: '' }} />
       <h2>Every quest</h2>
-      <Feed events={events} names={names} canUndo={false} onUndo={() => {}} />
+      <Feed events={events} curses={curses} names={names} canUndo={false} onUndo={() => {}} />
     </section>
   );
 }
