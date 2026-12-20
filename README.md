@@ -27,6 +27,9 @@ separate from Safari, so if you signed up in Safari, just log in again from the 
   opens the island when the trip starts (that's when quests are dealt), ends the game on the last
   day, can void a claim, and can remove a player (a duplicate or a stranger). Nobody else sees an
   admin role; Kuya is the game.
+- **Kuya's tasks are timed:** 2 hours for easy ones, 4 for medium, 8 for hard, counted from when the
+  card is dealt, day and night. When time runs out, the card turns into "Time's up" and stays in the
+  hand until the player clears it with a sorry video. Side quests and secret tasks have no limit.
 - **Skipping is unlimited, but it costs a sorry video.** To skip a quest, a player records a selfie
   video saying sorry to Kuya (the app suggests a line). It goes on the feed and into Drive, the
   scoreboard shows everyone's 🙇 count, and whoever said sorry the most gets *Pinakamahinang

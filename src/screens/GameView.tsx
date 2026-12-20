@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Store, WithId } from '../backend';
-import { DIFFICULTY_ODDS, SORRY_LINES } from '../quests';
+import { DIFFICULTY_ODDS, KUYA_HOURS, SORRY_LINES } from '../quests';
 import {
-  completeQuest, endGame, ensureHand, GAME, logOut, paths, ranked, removePlayer, resetGame, skipWithSorry, startGame,
-  undoEvent, weakest, type DoneEvent, type Game, type Hand, type Media, type Player, type Quest,
+  completeQuest, endGame, ensureHand, GAME, isLate, logOut, paths, ranked, removePlayer, resetGame, skipWithSorry,
+  startGame, undoEvent, weakest, type DoneEvent, type Game, type Hand, type Media, type Player, type Quest,
 } from '../game';
 import {
   driveThumb, enqueue, gameFolderUrl, localPreview, MAX_BYTES, retry, uploadsEnabled, useUploads, type UploadState,
@@ -91,8 +91,9 @@ function Lobby({ store, game, players, pid, isAdmin }: {
         <div className="logo">🏝️</div>
         <h2 className="lobby-title">Kuya opens the island when the trip starts.</h2>
         <p className="muted small">
-          You'll get {game.settings.handSize} quests at a time. Skip any you don't want, but every skip means a
-          selfie video saying sorry to Kuya, and everyone sees it.
+          You'll get {game.settings.handSize} quests at a time. Kuya's tasks have a time limit ({kuyaHours}). Skip
+          anything you don't want, but every skip, or every Kuya's task you run out of time on, means a selfie video
+          saying sorry to Kuya, and everyone sees it.
         </p>
         <button onClick={share}>{copied ? 'Link copied!' : 'Invite the others'}</button>
       </div>
@@ -171,6 +172,7 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [seen, setSeen] = useState(loadSeen);
+  const now = useNow(30_000);
 
   // Unread feed items: quests others finished since I last opened the feed.
   const unread = events.filter((e) => !e.undone && e.byPid !== pid && e.at > seen).length;
@@ -201,17 +203,33 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
       {tab === 'quests' && (
         <>
           <p className="muted small">
-            Odds: {pct(1)} easy · {pct(2)} medium · {pct(3)} hard · Skipping costs a sorry video 🙇
+            Odds: {pct(1)} easy · {pct(2)} medium · {pct(3)} hard · Kuya's tasks: {kuyaHours} · Skipping costs a sorry video 🙇
           </p>
           {!hand && <div className="spinner" />}
           {hand?.quests.map((q) => {
             const hidden = q.secret && !revealed.has(q.key);
+            const late = isLate(q, now);
+            if (late) {
+              return (
+                <article key={q.key} className={`quest p${q.points} ${q.kind} late`}>
+                  <div className="quest-head">
+                    <span className="kind">⏰ Time's up</span>
+                    <span className="pts">{q.points} pt{q.points > 1 ? 's' : ''}</span>
+                  </div>
+                  <p>{q.text}</p>
+                  <div className="proof muted small">You ran out of time on this Kuya's task. Say sorry to Kuya on camera to clear it.</div>
+                  <button className="primary" onClick={() => setSkipping(q)}>Say sorry to Kuya 🙇</button>
+                </article>
+              );
+            }
+            const left = q.dueAt ? q.dueAt - now : 0;
             return (
               <article key={q.key} className={`quest p${q.points} ${q.kind}${q.secret ? ' secret' : ''}`}>
                 <div className="quest-head">
                   <span className="kind">{kindLabel(q)}</span>
                   <span className="pts">{q.points} pt{q.points > 1 ? 's' : ''}</span>
                 </div>
+                {q.dueAt && <div className={`due${left < 30 * 60_000 ? ' soon' : ''}`}>⏳ {timeLeft(left)} left</div>}
                 <p className={hidden ? 'blur' : ''} onClick={() => q.secret && toggleReveal(q.key)}>{q.text}</p>
                 {q.secret && (
                   <button className="link reveal" onClick={() => toggleReveal(q.key)}>
@@ -263,14 +281,17 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
       {skipping && (
         <SorryDialog
           quest={skipping}
+          late={isLate(skipping, now)}
           onCancel={() => setSkipping(null)}
           onSkip={async (video) => {
             const media: Media[] = video ? [{ id: store.newId(), kind: 'video' }] : [];
+            const late = isLate(skipping);
             const eventId = await skipWithSorry(store, pid, skipping.key, players, media);
             if (video) {
               await enqueue([{
                 id: media[0].id, code: GAME, eventId, uid: store.uid, player: me.name,
-                quest: `Sorry Kuya – skipped ${skipping.secret ? 'a secret task' : skipping.text}`, points: 0,
+                quest: `Sorry Kuya – ${late ? 'ran out of time on' : 'skipped'} ${skipping.secret ? 'a secret task' : skipping.text}`,
+                points: 0,
                 file: video, name: video.name, type: video.type, size: video.size, createdAt: Date.now(), offset: 0,
               }]);
             }
@@ -283,6 +304,25 @@ function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
 }
 
 const pct = (p: 1 | 2 | 3) => `${Math.round(DIFFICULTY_ODDS[p] * 100)}%`;
+const kuyaHours = `${KUYA_HOURS[1]}h easy, ${KUYA_HOURS[2]}h medium, ${KUYA_HOURS[3]}h hard`;
+
+/** The current time, refreshed every `ms`, for countdowns. */
+function useNow(ms: number) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const timer = setInterval(tick, ms);
+    // Phones freeze timers in the background, so catch up as soon as the app is back.
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
+  }, [ms]);
+  return now;
+}
+
+function timeLeft(ms: number) {
+  const m = Math.max(1, Math.ceil(ms / 60_000));
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
 const kindLabel = (q: { kind: string; secret?: boolean }) =>
   q.secret ? '🤫 Secret task' : q.kind === 'kuya' ? "📺 Kuya's task" : '🗺️ Side quest';
 const isVideo = (f: File) => f.type.startsWith('video/') || /\.(mov|mp4|m4v|webm|3gp)$/i.test(f.name);
@@ -364,8 +404,8 @@ const randomLine = (not?: string) => {
 };
 
 /** Skipping costs a selfie video saying sorry to Kuya. It goes on the feed and into Drive. */
-function SorryDialog({ quest, onCancel, onSkip }: {
-  quest: Quest; onCancel: () => void; onSkip: (video: File | null) => Promise<void>;
+function SorryDialog({ quest, late, onCancel, onSkip }: {
+  quest: Quest; late: boolean; onCancel: () => void; onSkip: (video: File | null) => Promise<void>;
 }) {
   const [line, setLine] = useState(() => randomLine());
   const [video, setVideo] = useState<File | null>(null);
@@ -397,9 +437,9 @@ function SorryDialog({ quest, onCancel, onSkip }: {
   return (
     <div className="overlay" onClick={busy ? undefined : onCancel}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
-        <h3>Say sorry to Kuya 🙇</h3>
+        <h3>{late ? "Time's up ⏰" : 'Say sorry to Kuya 🙇'}</h3>
         <p className="muted small">
-          Skipping: {quest.secret ? 'your secret task' : quest.text}
+          {late ? 'Ran out of time on' : 'Skipping'}: {quest.secret ? 'your secret task' : quest.text}
         </p>
         <p>
           {uploadsEnabled
@@ -427,9 +467,9 @@ function SorryDialog({ quest, onCancel, onSkip }: {
 
         {error && <p className="error">{error}</p>}
         <div className="row">
-          <button onClick={onCancel} disabled={busy}>I'll do it</button>
+          <button onClick={onCancel} disabled={busy}>{late ? 'Later' : "I'll do it"}</button>
           <button className="primary" disabled={needsVideo || busy} onClick={skip}>
-            {busy ? 'Skipping…' : needsVideo ? 'Record first' : 'Skip it'}
+            {busy ? 'Sending…' : needsVideo ? 'Record first' : late ? 'Clear it' : 'Skip it'}
           </button>
         </div>
       </div>
@@ -487,7 +527,7 @@ function Feed({ events, names, canUndo, onUndo }: {
               <div className="row between">
                 <span><b>{names[e.byPid] ?? '?'}</b> <span className="muted small">🙇 said sorry to Kuya</span></span>
               </div>
-              <p className="feed-text">Skipped {e.text}</p>
+              <p className="feed-text">{e.late ? '⏰ Ran out of time on' : 'Skipped'} {e.text}</p>
             </>
           ) : (
             <>

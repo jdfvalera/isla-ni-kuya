@@ -1,5 +1,5 @@
 import type { Store, Tx, WithId } from './backend';
-import { DIFFICULTY_ODDS, QUESTS, type Proof, type QuestKind, type QuestTemplate } from './quests';
+import { DIFFICULTY_ODDS, KUYA_HOURS, QUESTS, type Proof, type QuestKind, type QuestTemplate } from './quests';
 
 // One game for the whole group. Players sign up with a name and a 4-digit PIN. Each phone's
 // anonymous sign-in is linked to a player by a login doc, which security rules only accept with
@@ -44,7 +44,12 @@ export interface Quest {
   kind: QuestKind;
   proof?: Proof;
   secret?: boolean;
+  /** Kuya's tasks only: when time runs out. After that the card can only be cleared with a sorry. */
+  dueAt?: number;
 }
+
+/** A Kuya's task whose time ran out. */
+export const isLate = (q: Quest, now = Date.now()) => !!q.dueAt && now > q.dueAt;
 
 export interface Hand {
   quests: Quest[];
@@ -71,6 +76,8 @@ export interface DoneEvent {
   undone?: boolean;
   /** A skipped quest: the media is the sorry video, and it scores nothing. */
   skipped?: boolean;
+  /** Skipped because a Kuya's task ran out of time. */
+  late?: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = { handSize: 4 };
@@ -200,6 +207,7 @@ function draw(hand: Hand, players: WithId<Player>[], me: string): Quest | null {
     kind: t.kind,
     ...(t.proof && { proof: t.proof }),
     ...(t.secret && { secret: true }),
+    ...(t.kind === 'kuya' && !t.secret && { dueAt: Date.now() + KUYA_HOURS[t.points] * 3600_000 }),
   };
   if (t.text.includes('{target}')) {
     const target = others[Math.floor(Math.random() * others.length)];
@@ -223,8 +231,9 @@ export async function ensureHand(store: Store, pid: string, players: WithId<Play
 }
 
 /**
- * Skip a quest. There's no limit, but every skip goes on the feed with a selfie video of the
- * player saying sorry to Kuya, and counts toward their sorries. Returns the feed event's id.
+ * Skip a quest, or clear a Kuya's task that ran out of time. There's no limit, but every skip goes
+ * on the feed with a selfie video of the player saying sorry to Kuya, and counts toward their
+ * sorries. Returns the feed event's id.
  */
 export async function skipWithSorry(
   store: Store,
@@ -257,6 +266,7 @@ export async function skipWithSorry(
       media,
       at: Date.now(),
       skipped: true,
+      ...(isLate(quest) && { late: true }),
       ...(quest.secret && { secret: true }),
     };
     tx.set(paths.hand(pid), hand);
@@ -288,6 +298,7 @@ export async function completeQuest(
     const i = hand.quests.findIndex((q) => q.key === key);
     if (i < 0) throw new Error('That quest is no longer in your hand.');
     const quest = hand.quests[i];
+    if (isLate(quest)) throw new Error("Time's up on that one. Say sorry to Kuya to clear it.");
 
     hand.quests.splice(i, 1);
     const next = draw(hand, players, pid);

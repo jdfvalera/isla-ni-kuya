@@ -140,3 +140,10 @@ button.link.danger-link { color: var(--bad); margin-top: 0.6em; }
 .feed .sorry { border-left: 3px solid var(--kuya); }
 .sorries { font-size: 0.8rem; color: var(--muted); margin-right: 0.6em; }
 .award { margin: 0.8em 0 0; color: var(--kuya); }
+
+/* Kuya's task countdowns. */
+.due { display: inline-block; font-size: 0.8rem; font-weight: 600; color: var(--kuya); background: var(--surface-2); border-radius: 6px; padding: 0.15em 0.5em; margin-top: 0.4em; }
+.due.soon { color: var(--bad); }
+.quest.late { border-left-color: var(--bad); }
+.quest.late p { text-decoration: line-through; opacity: 0.6; }
+.quest.late .kind { color: var(--bad); }

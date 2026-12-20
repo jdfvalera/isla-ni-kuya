@@ -235,6 +235,13 @@ export const SORRY_LINES = [
 /** Chance of each difficulty when a quest is dealt. */
 export const DIFFICULTY_ODDS: Record<1 | 2 | 3, number> = { 1: 0.5, 2: 0.35, 3: 0.15 };
 
+/**
+ * Hours to finish a Kuya's task once it's dealt, by difficulty. The clock runs day and night.
+ * When it runs out, the card stays until the player clears it with a sorry video.
+ * Side quests and secret tasks have no time limit.
+ */
+export const KUYA_HOURS: Record<1 | 2 | 3, number> = { 1: 2, 2: 4, 3: 8 };
+
 let n = 0;
 const make = (entries: Entry[], points: 1 | 2 | 3, kind: QuestKind, secret = false): QuestTemplate[] =>
   entries.map((e) => {
