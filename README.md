@@ -50,9 +50,11 @@ separate from Safari, so if you signed up in Safari, just log in again from the 
 - **Sounds:** short effects made in code (quest done, Kuya's drop, time's up, sorry, new post), with
   a 🔊 switch at the top. On iPhone the silent switch mutes them. There are no push notifications,
   so people only hear a drop while the app is open.
-- **Background music** is optional. Put an MP3 at `src/assets/bgm-<name>.mp3` and a 🎵 switch
-  appears. Those files are gitignored on purpose: only commit a track whose license allows hosting
-  it on a public website (this repo and the site are public), then remove the line from .gitignore.
+- **Background music** is an original chill tropical-house track (100 BPM, about 2 minutes, loops)
+  composed in code by `scripts/make-bgm.py`, so there's nothing to license. Re-run it to regenerate
+  (needs numpy, scipy and ffmpeg). There's a 🎵 switch at the top. To use a different track, replace
+  `src/assets/bgm-isla.mp3`, but only with one whose license allows hosting it on a public website:
+  this repo and the site are public.
 - **Skipping is unlimited, but it costs a sorry video.** To skip a quest, a player records a selfie
   video saying sorry to Kuya (the app suggests a line). It goes on the feed and into Drive, the
   scoreboard shows everyone's 🙇 count, and whoever said sorry the most gets *Pinakamahinang

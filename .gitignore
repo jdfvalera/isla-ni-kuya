@@ -5,5 +5,3 @@ dist
 firebase-debug.log
 firestore-debug.log
 
-# Background music: only commit a track whose license allows public hosting.
-src/assets/bgm-*.mp3

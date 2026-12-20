@@ -6,8 +6,9 @@ import { useEffect, useState } from 'react';
 
 export type SoundName = 'done' | 'feed' | 'kuya' | 'sorry' | 'late' | 'fanfare' | 'barang';
 
-// Background music: whatever track is at src/assets/bgm-*.mp3. Without one, there's no music and
-// no music toggle. Only add a track whose license allows hosting it on a public website.
+// Background music: the track at src/assets/bgm-*.mp3. It's an original made by scripts/make-bgm.py.
+// To swap it, only use a track whose license allows hosting it on a public website (this site and
+// repo are public). Without a track, there's no music and no music toggle.
 const tracks = import.meta.glob('./assets/bgm-*.mp3', { eager: true, query: '?url', import: 'default' });
 const BGM_URL = (Object.values(tracks)[0] as string | undefined) ?? null;
 export const hasMusic = !!BGM_URL;
