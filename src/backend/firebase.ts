@@ -9,6 +9,7 @@ import {
   runTransaction,
   setDoc,
   updateDoc,
+  type Firestore,
 } from 'firebase/firestore';
 import type { Store, Tx, WithId } from './store';
 import { firebaseConfig } from './config';
@@ -29,11 +30,16 @@ export async function createFirebaseStore(appName?: string): Promise<Store> {
     if (!auth.currentUser) signInAnonymously(auth).catch(reject);
   });
 
+  return firestoreStore(db, uid, async () => (await auth.currentUser?.getIdToken()) ?? null);
+}
+
+/** The Store on top of a Firestore instance (separate so tests can point it at the emulator). */
+export function firestoreStore(db: Firestore, uid: string, idToken: () => Promise<string | null>): Store {
   return {
     kind: 'firebase',
     uid,
     newId: () => doc(collection(db, '_')).id,
-    idToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+    idToken,
     async get<T>(path: string) {
       const snap = await getDoc(doc(db, path));
       return snap.exists() ? (snap.data() as T) : null;

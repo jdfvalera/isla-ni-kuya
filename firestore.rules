@@ -1,56 +1,85 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
-    function uid() { return request.auth.uid; }
-    function game(code) { return get(/databases/$(database)/documents/games/$(code)).data; }
-    function isHost(code) { return game(code).hostUid == uid(); }
-    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
+    // One game for the whole group, at games/ISLA. Players sign up with a name and a 4-digit PIN.
+    // Each phone signs in anonymously, and logins/{auth uid} links that phone to a player. A login
+    // can only be written with the player's PIN, so the same player can log in on any phone.
     match /games/{code} {
-      allow read: if signedIn();
-      allow create: if signedIn() && request.resource.data.hostUid == uid()
-        && request.resource.data.status == 'lobby' && code.matches('^[A-Z]{4}$');
-      // The host controls the game. Any player may end it only by claiming the win.
-      allow update: if signedIn() && (
-        resource.data.hostUid == uid()
-        || (resource.data.status == 'playing'
-            && request.resource.data.status == 'ended'
-            && request.resource.data.winnerUid == uid()
-            && changed().hasOnly(['status', 'winnerUid', 'endedAt']))
-      );
+      function signedIn() { return request.auth != null; }
+      function gamePath() { return /databases/$(database)/documents/games/$(code); }
+      function loginPath() { return /databases/$(database)/documents/games/$(code)/logins/$(request.auth.uid); }
+      function playerPath(pid) { return /databases/$(database)/documents/games/$(code)/players/$(pid); }
+      function pinPath(pid) { return /databases/$(database)/documents/games/$(code)/pins/$(pid); }
+      function myPid() { return get(loginPath()).data.pid; }
+      // Logged in on this phone as `pid`, and that player still exists.
+      function isMe(pid) { return signedIn() && exists(loginPath()) && myPid() == pid && exists(playerPath(pid)); }
+      function isAdmin() { return signedIn() && exists(loginPath()) && get(gamePath()).data.adminPid == myPid(); }
+      function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
-      match /players/{playerId} {
+      allow read: if signedIn();
+      // Created by the first sign-up, who becomes the admin.
+      allow create: if signedIn() && code == 'ISLA'
+        && request.resource.data.keys().hasOnly(['adminPid', 'status', 'settings', 'createdAt'])
+        && request.resource.data.status == 'lobby'
+        && request.resource.data.adminPid == getAfter(loginPath()).data.pid
+        && request.resource.data.settings.handSize is int && request.resource.data.settings.handSize <= 6
+        && request.resource.data.settings.skips is int && request.resource.data.settings.skips <= 20;
+      // The admin opens and ends the island.
+      allow update: if isAdmin() && changed().hasOnly(['status', 'startedAt', 'endedAt']);
+
+      match /players/{pid} {
         allow read: if signedIn();
-        allow create: if signedIn() && playerId == uid()
+        // Signing up: created together with the PIN and this phone's login.
+        allow create: if signedIn()
+          && getAfter(loginPath()).data.pid == pid
+          && !exists(pinPath(pid)) && existsAfter(pinPath(pid))
+          && request.resource.data.keys().hasOnly(['name', 'score', 'skipsLeft', 'joinedAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 20
           && request.resource.data.score == 0
-          && request.resource.data.skipsLeft <= game(code).settings.skips
-          && request.resource.data.name is string && request.resource.data.name.size() <= 20;
-        allow update: if signedIn() && (
-          isHost(code)
-          || (playerId == uid() && changed().hasOnly(['name', 'score', 'skipsLeft'])
+          && request.resource.data.skipsLeft == getAfter(gamePath()).data.settings.skips;
+        allow update: if (isMe(pid) && changed().hasOnly(['score', 'skipsLeft'])
               && request.resource.data.score - resource.data.score <= 3
               && request.resource.data.skipsLeft <= resource.data.skipsLeft)
-        );
-        allow delete: if signedIn() && (playerId == uid() || isHost(code));
+          || (isAdmin() && changed().hasOnly(['score']));
+        allow delete: if isAdmin();
+      }
+
+      // PINs are never readable. Rules compare against them when a login is written.
+      match /pins/{pid} {
+        allow create: if signedIn()
+          && !exists(playerPath(pid)) && existsAfter(playerPath(pid))
+          && getAfter(loginPath()).data.pid == pid
+          && request.resource.data.keys().hasOnly(['pin'])
+          && request.resource.data.pin is string && request.resource.data.pin.matches('[0-9]{4}');
+        allow delete: if isAdmin();
+      }
+
+      match /logins/{authUid} {
+        allow read, delete: if signedIn() && authUid == request.auth.uid;
+        allow create, update: if signedIn() && authUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['pid', 'pin'])
+          && request.resource.data.pid is string
+          && getAfter(pinPath(request.resource.data.pid)).data.pin == request.resource.data.pin;
       }
 
       // Each player's quests are private to them.
-      match /hands/{playerId} {
-        allow read, write: if signedIn() && playerId == uid();
+      match /hands/{pid} {
+        allow read, write: if isMe(pid);
+        allow delete: if isAdmin();
       }
 
-      // Finished quests. The player fills in Drive ids as their uploads finish; the host can void.
+      // Finished quests. The player fills in Drive ids as their uploads finish; the admin can void.
       match /events/{eventId} {
         allow read: if signedIn();
-        allow create: if signedIn() && request.resource.data.byUid == uid()
+        allow create: if isMe(request.resource.data.byPid)
+          && get(gamePath()).data.status == 'playing'
           && request.resource.data.points <= 3
           && request.resource.data.media is list && request.resource.data.media.size() <= 10;
-        allow update: if signedIn() && (
-          (isHost(code) && changed().hasOnly(['undone']))
-          || (resource.data.byUid == uid() && changed().hasOnly(['media'])
-              && request.resource.data.media.size() == resource.data.media.size())
-        );
+        allow update: if (isAdmin() && changed().hasOnly(['undone']))
+          || (isMe(resource.data.byPid) && changed().hasOnly(['media'])
+              && request.resource.data.media.size() == resource.data.media.size());
       }
     }
   }

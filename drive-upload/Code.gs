@@ -2,7 +2,7 @@
  * Isla ni Kuya: saves quest photos and videos into your Google Drive.
  *
  * Runs as you, so everything lands in your Drive:
- *   Isla ni Kuya / Game ABCD / <player> / 2027-05-14 16.20 <quest> (IMG_1234).MOV
+ *   Isla ni Kuya / <player> / 2027-05-14 16.20 <quest> – <player> (IMG_1234).MOV
  *
  * The app sends each file in chunks. This script opens a Drive resumable upload session for it
  * and passes each chunk on, so big videos survive patchy signal.
@@ -43,13 +43,13 @@ function start(req) {
   if (!(size > 0) || size > MAX_BYTES) fail('That file is empty or bigger than 1 GB.');
   var player = checkPlayer(req.token, req.game, req.player);
   var type = String(req.type || 'application/octet-stream').slice(0, 100);
-  var dir = withLock(function () { return childFolder(gameFolder(req.game), player); });
+  var dir = withLock(function () { return childFolder(rootFolder(), player); });
 
   var meta = {
     name: fileName(req, player),
     parents: [dir.getId()],
     mimeType: type,
-    description: String(req.quest || '').slice(0, 500) + '\n' + player + ' · ' + req.points + ' pt(s) · Game ' + req.game,
+    description: String(req.quest || '').slice(0, 500) + '\n' + player + ' · ' + req.points + ' pt(s)',
   };
   var res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
     method: 'post',
@@ -103,10 +103,10 @@ function status(req) {
   return progress(res, up);
 }
 
-/** The game's shared folder, for the "Open the shared Drive folder" link in the app. */
+/** The shared folder, for the "Open the shared Drive folder" link in the app. */
 function folder(req) {
   checkPlayer(req.token, req.game, '');
-  var dir = withLock(function () { return gameFolder(req.game); });
+  var dir = withLock(rootFolder);
   return { ok: true, url: dir.getUrl() };
 }
 
@@ -134,8 +134,9 @@ function session(uploadId) {
 }
 
 /**
- * Check the uploader is a player in the game and return their name. With FIREBASE_PROJECT_ID
- * set, Firestore checks the player's sign-in token and we read their name from the game.
+ * Check the uploader is a player and return their name. With FIREBASE_PROJECT_ID set, we read the
+ * phone's login (games/ISLA/logins/<uid>) and then the player, using the player's own sign-in
+ * token, so Firestore checks the token and the security rules apply.
  */
 function checkPlayer(token, game, fallbackName) {
   if (!/^[A-Z]{4}$/.test(String(game))) fail('Bad game code.');
@@ -143,16 +144,23 @@ function checkPlayer(token, game, fallbackName) {
   if (!project) return cleanName(fallbackName);
   if (!token) fail('Not signed in. Reload the app and try again.', 'auth');
 
-  var uid = tokenUid(token);
-  var url = 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(project) +
-    '/databases/(default)/documents/games/' + game + '/players/' + encodeURIComponent(uid);
+  var base = 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(project) +
+    '/databases/(default)/documents/games/' + game;
+  var login = firestoreGet(base + '/logins/' + encodeURIComponent(tokenUid(token)), token, 'Log in to the app first.');
+  var pid = login.pid && login.pid.stringValue;
+  if (!pid) fail('Log in to the app first.', 'auth');
+  var player = firestoreGet(base + '/players/' + encodeURIComponent(pid), token, 'Your player is not on the island.');
+  return cleanName(player.name && player.name.stringValue);
+}
+
+/** Read one Firestore document's fields as the player. */
+function firestoreGet(url, token, notFound) {
   var res = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
   var code = res.getResponseCode();
-  if (code === 404) fail('You are not a player in game ' + game + '.', 'auth');
+  if (code === 404) fail(notFound, 'auth');
   if (code === 401 || code === 403) fail('Your sign-in was not accepted. Reload the app and try again.', 'auth');
-  if (code !== 200) fail('Could not check the game (' + code + ').', 'busy');
-  var fields = JSON.parse(res.getContentText()).fields || {};
-  return cleanName(fields.name && fields.name.stringValue);
+  if (code !== 200) fail('Could not check your player (' + code + ').', 'busy');
+  return JSON.parse(res.getContentText()).fields || {};
 }
 
 /** The uid inside a Firebase ID token. Firestore verifies the token itself when we use it. */
@@ -166,14 +174,11 @@ function tokenUid(token) {
 
 function rootFolder() {
   var id = prop('FOLDER_ID');
-  if (id) return DriveApp.getFolderById(id);
+  if (id) return DriveApp.getFolderById(id); // a folder you picked: its sharing is up to you
   var dir = DriveApp.createFolder(ROOT_NAME);
+  share(dir);
   PropertiesService.getScriptProperties().setProperty('FOLDER_ID', dir.getId());
   return dir;
-}
-
-function gameFolder(game) {
-  return childFolder(rootFolder(), 'Game ' + game);
 }
 
 function childFolder(parent, name) {

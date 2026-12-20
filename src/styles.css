@@ -51,14 +51,14 @@ input:focus, select:focus { outline: 2px solid var(--accent); border-color: tran
 .tabs button.active { background: var(--surface-2); color: var(--text); }
 .form { display: grid; gap: 1em; }
 .form label { color: var(--muted); font-size: 0.9rem; }
-.code-input { text-transform: uppercase; letter-spacing: 0.4em; font-size: 1.6rem; text-align: center; font-weight: 700; }
+.pin-input { letter-spacing: 0.5em; font-size: 1.5rem; text-align: center; font-weight: 700; }
 .settings { display: grid; gap: 0.8em; }
 .how ol { padding-left: 1.2em; color: var(--muted); line-height: 1.6; }
 
 /* Game */
 .topbar { display: flex; justify-content: space-between; align-items: center; padding: 0.3em 0; }
-.code { letter-spacing: 0.15em; }
-.big-code { font-size: 4rem; font-weight: 800; letter-spacing: 0.15em; margin: 0.1em 0 0.3em; color: var(--accent-2); }
+.brand { font-size: 1rem; }
+.lobby-title { color: var(--text); font-size: 1.2rem; margin: 0.2em 0 0.5em; }
 .list { list-style: none; padding: 0; margin: 0 0 1em; display: grid; gap: 6px; }
 .list li { background: var(--surface); border-radius: 10px; padding: 0.75em 1em; display: flex; justify-content: space-between; align-items: center; gap: 0.5em; }
 .tag { font-size: 0.7rem; background: var(--surface-2); color: var(--muted); border-radius: 6px; padding: 0.15em 0.5em; margin-left: 0.5em; }

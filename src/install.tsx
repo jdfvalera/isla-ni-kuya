@@ -40,7 +40,7 @@ export function InstallHint() {
     return (
       <div className="install card">
         <b>📲 Install the app</b>
-        <p className="muted small">Install it before you join, so you stay the same player.</p>
+        <p className="muted small">It opens full screen, like an app, and works with weak signal.</p>
         <div className="row">
           <button className="primary" onClick={() => deferred?.prompt().finally(() => { deferred = null; dismiss(); })}>Install</button>
           <button onClick={dismiss}>Not now</button>
@@ -53,8 +53,8 @@ export function InstallHint() {
     <div className="install card">
       <b>📲 Add this to your Home Screen</b>
       <p className="muted small">
-        In Safari, tap <b>Share</b> <span aria-hidden>⎋</span> then <b>Add to Home Screen</b>, and open it from there.
-        Do this <b>before</b> joining: the Home Screen app keeps its own login, separate from Safari.
+        In Safari, tap <b>Share</b> <span aria-hidden>⎋</span> then <b>Add to Home Screen</b>, and play from the icon.
+        If you already signed up here, log in again there with your name and PIN.
       </p>
       <button className="link" onClick={dismiss}>Got it</button>
     </div>

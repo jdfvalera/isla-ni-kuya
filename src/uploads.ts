@@ -16,7 +16,7 @@ export const MAX_BYTES = 1024 * 1024 * 1024; // 1 GiB per file
 
 export interface UploadJob {
   id: string; // the media id on the event
-  code: string;
+  code: string; // the game, for the upload script's player check
   eventId: string;
   uid: string; // uploader, so a shared phone only resumes its own uploads
   player: string;
@@ -204,7 +204,7 @@ async function upload(s: Store, job: UploadJob) {
       setState(job.id, { sent: 0 });
     }
   }
-  await withRetry(() => setMediaUploaded(s, job.code, job.eventId, job.id, job.fileId!, job.url!));
+  await withRetry(() => setMediaUploaded(s, job.eventId, job.id, job.fileId!, job.url!));
 }
 
 async function sendFile(s: Store, job: UploadJob) {
@@ -303,7 +303,7 @@ export const driveThumb = (fileId: string, width = 480) => `https://drive.google
 
 const folderUrls = new Map<string, Promise<string>>();
 
-/** Ask the script for the game's shared Drive folder (once per game per session). */
+/** Ask the script for the shared Drive folder (once per session). */
 export function gameFolderUrl(s: Store, code: string): Promise<string> {
   let url = folderUrls.get(code);
   if (!url) {

@@ -1,8 +1,8 @@
 # 🏝️ Isla ni Kuya
 
 A quest game for the Siquijor trip. Kuya is the game; we're the island boys and island girls.
-Everyone joins on their phone with a game code and Kuya deals them a hand of quests: island side
-quests ("Swing from the rope at Cambugahay Falls"), Kuya's tasks in the style of Pinoy Big Brother
+It's one game for the whole group: everyone signs up once with a name and a 4-digit PIN, and when
+the trip starts Kuya deals them a hand of quests: island side quests ("Swing from the rope at Cambugahay Falls"), Kuya's tasks in the style of Pinoy Big Brother
 ("Confession room: rate the trip so far"), and secret tasks. Finish one, tap **Quest done**, attach
 a photo or video, and claim the points. Every photo and video is saved to one shared Google Drive
 folder, so the group's trip media ends up in one place.
@@ -13,17 +13,29 @@ Firestore), and uploads go to Google Drive through a small Apps Script that runs
 
 ## Install it on your phone
 
-**Install first, then join.** On iPhone the Home Screen app keeps its own sign-in, separate from
-Safari, so joining in Safari and then installing makes you a new player.
-
 - **iPhone:** open the link in **Safari** → Share → **Add to Home Screen** → open it from the icon.
 - **Android:** open the link in Chrome → **Install app** (or ⋮ → Add to Home screen).
 
+Your name and PIN log you in on any phone. On iPhone the Home Screen app keeps its own login,
+separate from Safari, so if you signed up in Safari, just log in again from the icon.
+
+## How the game runs
+
+- **One game, at `games/ISLA`.** People can sign up any time before the trip. Names are unique
+  ("Ana" and "ana" are the same person).
+- **The first person to sign up is the admin.** Sign up yourself right after deploying. The admin
+  opens the island when the trip starts (that's when quests are dealt), ends the game on the last
+  day, can void a claim, and can remove a player (a duplicate or a stranger). Nobody else sees an
+  admin role; Kuya is the game.
+- **Forgot a PIN?** PINs can't be read in the app. In the Firebase console, open Firestore →
+  `games/ISLA/pins/<their-name>` and change `pin` to a new 4-digit value.
+- Anyone with the link can sign up, so share it only with the group. The admin can remove strays.
+
 ## Play modes
 
-- **Online** (Firebase configured): players on different phones share a game.
-- **Local** (no Firebase config): each browser tab is a player and data stays in that browser.
-  Good for trying it out and for development.
+- **Online** (Firebase configured): the real thing, shared across phones.
+- **Local** (no Firebase config): each browser tab acts as a separate phone and data stays in that
+  browser. Good for trying it out and for development.
 - **Uploads** turn on when `VITE_UPLOAD_URL` is set. Without it, quests are claimed on the honor system.
 
 ## Setup
@@ -47,9 +59,8 @@ Uploads are saved in **your** Google Drive, laid out like this:
 
 ```
 Isla ni Kuya/
-  Game ABCD/
-    Ana/
-      2027-05-14 16.20 Swing from the rope into the water at Cambugahay Falls. – Ana (IMG_0042).MOV
+  Ana/
+    2027-05-14 16.20 Swing from the rope into the water at Cambugahay Falls. – Ana (IMG_0042).MOV
 ```
 
 1. Go to <https://script.google.com> → **New project**. Name it "Isla ni Kuya uploads".
@@ -57,7 +68,7 @@ Isla ni Kuya/
 3. Back in the **Editor**, replace `Code.gs` with [`drive-upload/Code.gs`](drive-upload/Code.gs) and
    `appsscript.json` with [`drive-upload/appsscript.json`](drive-upload/appsscript.json). Save.
 4. **Project Settings → Script properties → Add script property**: `FIREBASE_PROJECT_ID` = your
-   Firebase project id. With this set, only players in a real game can upload.
+   Firebase project id. With this set, only signed-up players can upload.
 5. **Deploy → New deployment →** type **Web app**, *Execute as:* **Me**, *Who has access:* **Anyone** → **Deploy**.
    Authorize it with your Google account. Google warns that the app isn't verified, because it's
    your own script: **Advanced → Go to Isla ni Kuya uploads**.

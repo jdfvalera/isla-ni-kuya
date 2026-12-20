@@ -1,22 +1,27 @@
 import type { Store, WithId } from './backend';
 import { DIFFICULTY_ODDS, QUESTS, type Proof, type QuestKind, type QuestTemplate } from './quests';
 
+// One game for the whole group. Players sign up with a name and a 4-digit PIN. Each phone's
+// anonymous sign-in is linked to a player by a login doc, which security rules only accept with
+// the right PIN, so the same player can log in on any phone.
+
+export const GAME = 'ISLA';
+
 export type GameStatus = 'lobby' | 'playing' | 'ended';
 
 export interface Settings {
   handSize: number;
-  targetScore: number; // 0 = no limit, the host ends the game
   skips: number;
 }
 
 export interface Game {
-  hostUid: string;
+  /** Whoever signed up first: can open and end the island, void claims and remove players. */
+  adminPid: string;
   status: GameStatus;
   settings: Settings;
   createdAt: number;
   startedAt?: number;
   endedAt?: number;
-  winnerUid?: string | null;
 }
 
 export interface Player {
@@ -24,6 +29,11 @@ export interface Player {
   score: number;
   skipsLeft: number;
   joinedAt: number;
+}
+
+export interface Login {
+  pid: string;
+  pin: string;
 }
 
 export interface Quest {
@@ -50,7 +60,7 @@ export interface Media {
 }
 
 export interface DoneEvent {
-  byUid: string;
+  byPid: string;
   text: string;
   points: number;
   kind: QuestKind;
@@ -61,62 +71,96 @@ export interface DoneEvent {
   undone?: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { handSize: 4, targetScore: 0, skips: 10 };
+export const DEFAULT_SETTINGS: Settings = { handSize: 4, skips: 10 };
 
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O
-const randomCode = () =>
-  Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+const gamePath = `games/${GAME}`;
+export const paths = {
+  game: gamePath,
+  players: `${gamePath}/players`,
+  events: `${gamePath}/events`,
+  player: (pid: string) => `${gamePath}/players/${pid}`,
+  pin: (pid: string) => `${gamePath}/pins/${pid}`,
+  login: (uid: string) => `${gamePath}/logins/${uid}`,
+  hand: (pid: string) => `${gamePath}/hands/${pid}`,
+  event: (id: string) => `${gamePath}/events/${id}`,
+};
 
-export const normalizeCode = (s: string) => s.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+/** A player's id comes from their name, so names are unique ("Ana" and "ana" are the same person). */
+export const playerId = (name: string) =>
+  name.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
 
-const gamePath = (code: string) => `games/${code}`;
-const playerPath = (code: string, uid: string) => `games/${code}/players/${uid}`;
-const handPath = (code: string, uid: string) => `games/${code}/hands/${uid}`;
-const eventPath = (code: string, id: string) => `games/${code}/events/${id}`;
-export const paths = { gamePath, playerPath, handPath, eventPath };
+export const validPin = (pin: string) => /^\d{4}$/.test(pin);
 
-export async function createGame(store: Store, name: string, settings: Settings): Promise<string> {
-  for (let i = 0; i < 10; i++) {
-    const code = randomCode();
-    let created = false;
-    await store.transact(async (tx) => {
-      if (await tx.get(gamePath(code))) return;
-      const game: Game = { hostUid: store.uid, status: 'lobby', settings, createdAt: Date.now(), winnerUid: null };
-      tx.set(gamePath(code), game);
-      created = true;
-    });
-    if (created) {
-      await joinGame(store, code, name);
-      return code;
-    }
-  }
-  throw new Error('Could not find a free game code, try again.');
+const WRONG_PIN = 'Wrong name or PIN.';
+const isDenied = (e: unknown) => (e as { code?: string })?.code === 'permission-denied';
+
+/** The player this phone is logged in as, if any. */
+export async function currentPlayer(store: Store): Promise<string | null> {
+  return (await store.get<Login>(paths.login(store.uid)))?.pid ?? null;
 }
 
-export async function joinGame(store: Store, code: string, name: string): Promise<void> {
-  const game = await store.get<Game>(gamePath(code));
-  if (!game) throw new Error(`No game with code ${code}.`);
-  const existing = await store.get<Player>(playerPath(code, store.uid));
-  if (existing) {
-    if (existing.name !== name) await store.update(playerPath(code, store.uid), { name });
-    return;
-  }
-  if (game.status === 'ended') throw new Error('That game has already ended.');
-  const player: Player = { name, score: 0, skipsLeft: game.settings.skips, joinedAt: Date.now() };
-  await store.set(playerPath(code, store.uid), player);
-}
-
-export async function startGame(store: Store, code: string) {
-  await store.update(gamePath(code), { status: 'playing', startedAt: Date.now() });
-}
-
-export async function endGame(store: Store, code: string) {
-  await store.update(gamePath(code), { status: 'ended', endedAt: Date.now() });
-}
-
-export async function kickPlayer(store: Store, code: string, uid: string) {
+export async function signUp(store: Store, name: string, pin: string): Promise<string> {
+  const pid = playerId(name);
+  if (!pid) throw new Error('Use at least one letter or number in your name.');
+  if (!validPin(pin)) throw new Error('Your PIN must be 4 digits.');
   await store.transact(async (tx) => {
-    tx.delete(playerPath(code, uid));
+    const game = await tx.get<Game>(gamePath);
+    if (await tx.get(paths.player(pid))) {
+      throw new Error(`${name} is already on the island. If that's you, log in with your PIN.`);
+    }
+    if (game?.status === 'ended') throw new Error('The game is over.');
+    const settings = game?.settings ?? DEFAULT_SETTINGS;
+    if (!game) {
+      const created: Game = { adminPid: pid, status: 'lobby', settings, createdAt: Date.now() };
+      tx.set(gamePath, created);
+    }
+    tx.set(paths.pin(pid), { pin });
+    const player: Player = { name, score: 0, skipsLeft: settings.skips, joinedAt: Date.now() };
+    tx.set(paths.player(pid), player);
+    const login: Login = { pid, pin };
+    tx.set(paths.login(store.uid), login);
+  });
+  return pid;
+}
+
+export async function logIn(store: Store, name: string, pin: string): Promise<string> {
+  const pid = playerId(name);
+  if (!pid || !validPin(pin)) throw new Error(WRONG_PIN);
+  if (!(await store.get<Player>(paths.player(pid)))) {
+    throw new Error(`No one called ${name.trim()} has signed up yet.`);
+  }
+  // Local mode has no security rules, so check the PIN here. Online, the rules check it.
+  if (store.kind === 'local' && (await store.get<{ pin: string }>(paths.pin(pid)))?.pin !== pin) {
+    throw new Error(WRONG_PIN);
+  }
+  try {
+    const login: Login = { pid, pin };
+    await store.set(paths.login(store.uid), login);
+  } catch (e) {
+    throw isDenied(e) ? new Error(WRONG_PIN) : e;
+  }
+  return pid;
+}
+
+export async function logOut(store: Store) {
+  await store.transact(async (tx) => tx.delete(paths.login(store.uid)));
+}
+
+export async function startGame(store: Store) {
+  await store.update(gamePath, { status: 'playing', startedAt: Date.now() });
+}
+
+export async function endGame(store: Store) {
+  await store.update(gamePath, { status: 'ended', endedAt: Date.now() });
+}
+
+/** Admin only: remove a player (a duplicate or someone who shouldn't be here). Frees up the name. */
+export async function removePlayer(store: Store, pid: string) {
+  await store.transact(async (tx) => {
+    tx.delete(paths.player(pid));
+    tx.delete(paths.pin(pid));
+    tx.delete(paths.hand(pid));
   });
 }
 
@@ -163,32 +207,32 @@ function draw(hand: Hand, players: WithId<Player>[], me: string): Quest | null {
 }
 
 /** Deal a starting hand, or top it up after the hand size changed. Safe to call repeatedly. */
-export async function ensureHand(store: Store, code: string, players: WithId<Player>[], handSize: number) {
+export async function ensureHand(store: Store, pid: string, players: WithId<Player>[], handSize: number) {
   await store.transact(async (tx) => {
-    const hand = (await tx.get<Hand>(handPath(code, store.uid))) ?? { quests: [], used: [] };
+    const hand = (await tx.get<Hand>(paths.hand(pid))) ?? { quests: [], used: [] };
     if (hand.quests.length >= handSize) return;
     while (hand.quests.length < handSize) {
-      const q = draw(hand, players, store.uid);
+      const q = draw(hand, players, pid);
       if (!q) break;
       hand.quests.push(q);
     }
-    tx.set(handPath(code, store.uid), hand);
+    tx.set(paths.hand(pid), hand);
   });
 }
 
-export async function skipQuest(store: Store, code: string, key: string, players: WithId<Player>[]) {
+export async function skipQuest(store: Store, pid: string, key: string, players: WithId<Player>[]) {
   await store.transact(async (tx) => {
-    const hand = await tx.get<Hand>(handPath(code, store.uid));
-    const me = await tx.get<Player>(playerPath(code, store.uid));
-    if (!hand || !me) throw new Error('You are not in this game.');
+    const hand = await tx.get<Hand>(paths.hand(pid));
+    const me = await tx.get<Player>(paths.player(pid));
+    if (!hand || !me) throw new Error('You are not on the island.');
     if (me.skipsLeft <= 0) throw new Error('No skips left.');
     const i = hand.quests.findIndex((q) => q.key === key);
     if (i < 0) return;
-    const next = draw(hand, players, store.uid);
+    const next = draw(hand, players, pid);
     if (!next) throw new Error('No quests left to draw.');
     hand.quests[i] = next;
-    tx.set(handPath(code, store.uid), hand);
-    tx.update(playerPath(code, store.uid), { skipsLeft: me.skipsLeft - 1 });
+    tx.set(paths.hand(pid), hand);
+    tx.update(paths.player(pid), { skipsLeft: me.skipsLeft - 1 });
   });
 }
 
@@ -198,31 +242,29 @@ export async function skipQuest(store: Store, code: string, key: string, players
  */
 export async function completeQuest(
   store: Store,
-  code: string,
+  pid: string,
   key: string,
   players: WithId<Player>[],
   media: Media[],
   caption: string,
-): Promise<{ eventId: string; won: boolean }> {
-  let won = false;
+): Promise<string> {
   const eventId = store.newId();
   await store.transact(async (tx) => {
-    const game = await tx.get<Game>(gamePath(code));
-    const hand = await tx.get<Hand>(handPath(code, store.uid));
-    const me = await tx.get<Player>(playerPath(code, store.uid));
-    if (!game || !hand || !me) throw new Error('You are not in this game.');
+    const game = await tx.get<Game>(gamePath);
+    const hand = await tx.get<Hand>(paths.hand(pid));
+    const me = await tx.get<Player>(paths.player(pid));
+    if (!game || !hand || !me) throw new Error('You are not on the island.');
     if (game.status !== 'playing') throw new Error('The game is not running.');
     const i = hand.quests.findIndex((q) => q.key === key);
     if (i < 0) throw new Error('That quest is no longer in your hand.');
     const quest = hand.quests[i];
 
     hand.quests.splice(i, 1);
-    const next = draw(hand, players, store.uid);
+    const next = draw(hand, players, pid);
     if (next) hand.quests.splice(i, 0, next);
-    const score = me.score + quest.points;
 
     const event: DoneEvent = {
-      byUid: store.uid,
+      byPid: pid,
       text: quest.text,
       points: quest.points,
       kind: quest.kind,
@@ -231,37 +273,31 @@ export async function completeQuest(
       ...(quest.secret && { secret: true }),
       ...(caption && { caption }),
     };
-    tx.set(handPath(code, store.uid), hand);
-    tx.update(playerPath(code, store.uid), { score });
-    tx.set(eventPath(code, eventId), event);
-    if (game.settings.targetScore > 0 && score >= game.settings.targetScore) {
-      tx.update(gamePath(code), { status: 'ended', winnerUid: store.uid, endedAt: Date.now() });
-      won = true;
-    }
+    tx.set(paths.hand(pid), hand);
+    tx.update(paths.player(pid), { score: me.score + quest.points });
+    tx.set(paths.event(eventId), event);
   });
-  return { eventId, won };
+  return eventId;
 }
 
 /** Record where an uploaded photo or video ended up in Google Drive. */
-export async function setMediaUploaded(
-  store: Store, code: string, eventId: string, mediaId: string, fileId: string, url: string,
-) {
+export async function setMediaUploaded(store: Store, eventId: string, mediaId: string, fileId: string, url: string) {
   await store.transact(async (tx) => {
-    const ev = await tx.get<DoneEvent>(eventPath(code, eventId));
+    const ev = await tx.get<DoneEvent>(paths.event(eventId));
     if (!ev) return;
     const media = ev.media.map((m) => (m.id === mediaId ? { ...m, fileId, url } : m));
-    tx.update(eventPath(code, eventId), { media });
+    tx.update(paths.event(eventId), { media });
   });
 }
 
-/** Host only: void a claimed quest (for disputes). */
-export async function undoEvent(store: Store, code: string, eventId: string) {
+/** Admin only: void a claimed quest (for disputes). */
+export async function undoEvent(store: Store, eventId: string) {
   await store.transact(async (tx) => {
-    const ev = await tx.get<DoneEvent>(eventPath(code, eventId));
+    const ev = await tx.get<DoneEvent>(paths.event(eventId));
     if (!ev || ev.undone) return;
-    const p = await tx.get<Player>(playerPath(code, ev.byUid));
-    tx.update(eventPath(code, eventId), { undone: true });
-    if (p) tx.update(playerPath(code, ev.byUid), { score: p.score - ev.points });
+    const p = await tx.get<Player>(paths.player(ev.byPid));
+    tx.update(paths.event(eventId), { undone: true });
+    if (p) tx.update(paths.player(ev.byPid), { score: p.score - ev.points });
   });
 }
 

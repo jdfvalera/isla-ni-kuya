@@ -2,18 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Store, WithId } from '../backend';
 import { DIFFICULTY_ODDS } from '../quests';
 import {
-  completeQuest, endGame, ensureHand, kickPlayer, paths, ranked, skipQuest, startGame, undoEvent,
+  completeQuest, endGame, ensureHand, GAME, logOut, paths, ranked, removePlayer, skipQuest, startGame, undoEvent,
   type DoneEvent, type Game, type Hand, type Media, type Player, type Quest,
 } from '../game';
 import {
   driveThumb, enqueue, gameFolderUrl, localPreview, MAX_BYTES, retry, uploadsEnabled, useUploads, type UploadState,
 } from '../uploads';
-import type { Session } from '../session';
 
-interface Props { store: Store; session: Session; onLeave: () => void }
+interface Props { store: Store; pid: string; onLogOut: () => void }
 
-export default function GameView({ store, session, onLeave }: Props) {
-  const { code } = session;
+export default function GameView({ store, pid, onLogOut }: Props) {
   const [game, setGame] = useState<Game | null | undefined>(undefined);
   const [players, setPlayers] = useState<WithId<Player>[]>([]);
   const [playersLoaded, setPlayersLoaded] = useState(false);
@@ -21,15 +19,15 @@ export default function GameView({ store, session, onLeave }: Props) {
   const [hand, setHand] = useState<Hand | null>(null);
 
   useEffect(() => {
-    const u1 = store.watchDoc<Game>(paths.gamePath(code), setGame);
-    const u2 = store.watchCollection<Player>(`games/${code}/players`, (p) => { setPlayers(p); setPlayersLoaded(true); });
-    const u3 = store.watchCollection<DoneEvent>(`games/${code}/events`, (e) => setEvents(e.sort((a, b) => b.at - a.at)));
-    const u4 = store.watchDoc<Hand>(paths.handPath(code, store.uid), setHand);
+    const u1 = store.watchDoc<Game>(paths.game, setGame);
+    const u2 = store.watchCollection<Player>(paths.players, (p) => { setPlayers(p); setPlayersLoaded(true); });
+    const u3 = store.watchCollection<DoneEvent>(paths.events, (e) => setEvents(e.sort((a, b) => b.at - a.at)));
+    const u4 = store.watchDoc<Hand>(paths.hand(pid), setHand);
     return () => { u1(); u2(); u3(); u4(); };
-  }, [store, code]);
+  }, [store, pid]);
 
-  const me = players.find((p) => p.id === store.uid);
-  const isHost = game?.hostUid === store.uid;
+  const me = players.find((p) => p.id === pid);
+  const isAdmin = game?.adminPid === pid;
   const names = useMemo(() => Object.fromEntries(players.map((p) => [p.id, p.name])), [players]);
 
   // Deal my hand once the game is running.
@@ -38,15 +36,21 @@ export default function GameView({ store, session, onLeave }: Props) {
     if (game?.status !== 'playing' || !me || dealing.current) return;
     if (hand && hand.quests.length >= game.settings.handSize) return;
     dealing.current = true;
-    ensureHand(store, code, players, game.settings.handSize).finally(() => (dealing.current = false));
-  }, [game?.status, game?.settings.handSize, me, hand, players, store, code]);
+    ensureHand(store, pid, players, game.settings.handSize).finally(() => (dealing.current = false));
+  }, [game?.status, game?.settings.handSize, me, hand, players, store, pid]);
+
+  const leave = async () => {
+    if (!confirm('Log out on this phone? You can log back in with your name and PIN.')) return;
+    await logOut(store).catch(() => {});
+    onLogOut();
+  };
 
   if (game === undefined || !playersLoaded) return <div className="center"><div className="spinner" /></div>;
   if (game === null || !me) {
     return (
       <div className="center page">
-        <p>{game === null ? `Game ${code} doesn't exist anymore.` : `You're not in game ${code}.`}</p>
-        <button className="primary" onClick={onLeave}>Back</button>
+        <p>Your player isn't on the island anymore.</p>
+        <button className="primary" onClick={() => logOut(store).finally(onLogOut)}>Back</button>
       </div>
     );
   }
@@ -54,91 +58,106 @@ export default function GameView({ store, session, onLeave }: Props) {
   return (
     <main className="page">
       <header className="topbar">
-        <div>
-          <span className="muted">Game</span> <b className="code">{code}</b>
-        </div>
+        <b className="brand">🏝️ Isla ni Kuya</b>
         <div className="me">{me.name} · <b>{me.score}</b> pts</div>
       </header>
 
-      {game.status === 'lobby' && <Lobby {...{ store, code, game, players, isHost, onLeave }} />}
-      {game.status === 'playing' && <Play {...{ store, code, game, players, me, hand, events, names, isHost }} />}
-      {game.status === 'ended' && <Ended {...{ store, code, game, players, events, names, onLeave }} />}
+      {game.status === 'lobby' && <Lobby {...{ store, game, players, pid, isAdmin }} />}
+      {game.status === 'playing' && <Play {...{ store, pid, game, players, me, hand, events, names, isAdmin }} />}
+      {game.status === 'ended' && <Ended {...{ store, players, events, names, pid }} />}
+
+      <button className="link block" onClick={leave}>Log out</button>
     </main>
   );
 }
 
-function Lobby({ store, code, game, players, isHost, onLeave }: {
-  store: Store; code: string; game: Game; players: WithId<Player>[]; isHost: boolean; onLeave: () => void;
+function Lobby({ store, game, players, pid, isAdmin }: {
+  store: Store; game: Game; players: WithId<Player>[]; pid: string; isAdmin: boolean;
 }) {
-  const link = `${location.origin}${location.pathname}?g=${code}`;
+  const link = `${location.origin}${location.pathname}`;
   const [copied, setCopied] = useState(false);
   const share = async () => {
-    if (navigator.share) { navigator.share({ title: 'Join us on Isla ni Kuya', url: link }).catch(() => {}); return; }
+    if (navigator.share) { navigator.share({ title: 'Isla ni Kuya', text: 'Sign up for Isla ni Kuya 🏝️', url: link }).catch(() => {}); return; }
     await navigator.clipboard.writeText(link);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
-  const s = game.settings;
   return (
     <section>
       <div className="card center-text">
-        <p className="muted">Tell everyone to join with code</p>
-        <div className="big-code">{code}</div>
-        <button onClick={share}>{copied ? 'Link copied!' : 'Share invite link'}</button>
+        <div className="logo">🏝️</div>
+        <h2 className="lobby-title">Kuya opens the island when the trip starts.</h2>
         <p className="muted small">
-          {s.handSize} quests each · {s.targetScore ? `first to ${s.targetScore} points` : 'no point limit'} · {s.skips} skips
+          You'll get {game.settings.handSize} quests at a time and {game.settings.skips} skips for the whole trip.
         </p>
+        <button onClick={share}>{copied ? 'Link copied!' : 'Invite the others'}</button>
       </div>
-      {isHost && !uploadsEnabled && (
-        <p className="note small">Photo and video uploads aren't set up yet, so quests can be claimed without proof.</p>
-      )}
       <h2>Island boys &amp; girls ({players.length})</h2>
-      <ul className="list">
-        {[...players].sort((a, b) => a.joinedAt - b.joinedAt).map((p) => (
-          <li key={p.id}>
-            <span>{p.name}{p.id === game.hostUid && <span className="tag">host</span>}{p.id === store.uid && <span className="tag">you</span>}</span>
-            {isHost && p.id !== store.uid && <button className="link" onClick={() => kickPlayer(store, code, p.id)}>remove</button>}
-          </li>
-        ))}
-      </ul>
-      {isHost ? (
-        <button className="primary" disabled={players.length < 2} onClick={() => startGame(store, code)}>
-          {players.length < 2 ? 'Waiting for more islanders…' : 'Start the game'}
-        </button>
-      ) : (
-        <p className="center-text muted">Waiting for the host to start…</p>
+      <Roster {...{ store, players, pid, isAdmin, adminPid: game.adminPid }} />
+      {isAdmin && (
+        <>
+          <button className="primary" onClick={() => confirm('Open the island? Everyone gets their quests now.') && startGame(store)}>
+            Open the island 🏝️
+          </button>
+          <p className="muted small center-text">You're the admin because you signed up first.</p>
+        </>
       )}
-      <button className="link block" onClick={onLeave}>Leave</button>
     </section>
   );
 }
 
-const seenKey = (code: string) => `sq:seen:${code}`;
-const loadSeen = (code: string) => { try { return Number(localStorage.getItem(seenKey(code))) || 0; } catch { return 0; } };
+function Roster({ store, players, pid, isAdmin, adminPid, scores = false }: {
+  store: Store; players: WithId<Player>[]; pid: string; isAdmin: boolean; adminPid: string; scores?: boolean;
+}) {
+  const list = scores ? ranked(players) : [...players].sort((a, b) => a.joinedAt - b.joinedAt);
+  const remove = (p: WithId<Player>) =>
+    confirm(`Remove ${p.name}? They lose their points, and the name becomes free to sign up again.`) && removePlayer(store, p.id);
+  return (
+    <ol className={`list ${scores ? 'scores' : ''}`}>
+      {list.map((p, i) => (
+        <li key={p.id} className={scores && p.id === pid ? 'mine' : ''}>
+          <span>
+            {scores && <span className="rank">{i + 1}</span>}
+            {p.name}
+            {p.id === pid && <span className="tag">you</span>}
+            {isAdmin && p.id === adminPid && <span className="tag">admin</span>}
+          </span>
+          <span className="row">
+            {isAdmin && p.id !== pid && <button className="link" onClick={() => remove(p)}>remove</button>}
+            {scores && <b>{p.score}</b>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
-function Play({ store, code, game, players, me, hand, events, names, isHost }: {
-  store: Store; code: string; game: Game; players: WithId<Player>[]; me: WithId<Player>; hand: Hand | null;
-  events: WithId<DoneEvent>[]; names: Record<string, string>; isHost: boolean;
+const seenKey = `sq:seen:${GAME}`;
+const loadSeen = () => { try { return Number(localStorage.getItem(seenKey)) || 0; } catch { return 0; } };
+
+function Play({ store, pid, game, players, me, hand, events, names, isAdmin }: {
+  store: Store; pid: string; game: Game; players: WithId<Player>[]; me: WithId<Player>; hand: Hand | null;
+  events: WithId<DoneEvent>[]; names: Record<string, string>; isAdmin: boolean;
 }) {
   const [tab, setTab] = useState<'quests' | 'scores' | 'feed'>('quests');
   const [finishing, setFinishing] = useState<Quest | null>(null);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const [seen, setSeen] = useState(() => loadSeen(code));
+  const [seen, setSeen] = useState(loadSeen);
 
   // Unread feed items: quests others finished since I last opened the feed.
-  const unread = events.filter((e) => !e.undone && e.byUid !== me.id && e.at > seen).length;
+  const unread = events.filter((e) => !e.undone && e.byPid !== pid && e.at > seen).length;
   useEffect(() => {
     if (tab !== 'feed' || events.length === 0) return;
     const latest = events[0].at;
     if (latest <= seen) return;
     setSeen(latest);
-    try { localStorage.setItem(seenKey(code), String(latest)); } catch { /* ignore */ }
-  }, [tab, events, seen, code]);
+    try { localStorage.setItem(seenKey, String(latest)); } catch { /* ignore */ }
+  }, [tab, events, seen]);
 
   const skip = async (q: Quest) => {
     if (!confirm(`Skip this quest? You have ${me.skipsLeft} skip${me.skipsLeft === 1 ? '' : 's'} left.`)) return;
-    try { await skipQuest(store, code, q.key, players); } catch (e) { setError((e as Error).message); }
+    try { await skipQuest(store, pid, q.key, players); } catch (e) { setError((e as Error).message); }
   };
 
   const toggleReveal = (key: string) => {
@@ -160,8 +179,7 @@ function Play({ store, code, game, players, me, hand, events, names, isHost }: {
       {tab === 'quests' && (
         <>
           <p className="muted small">
-            {me.skipsLeft} skip{me.skipsLeft === 1 ? '' : 's'} left{game.settings.targetScore ? ` · first to ${game.settings.targetScore} wins` : ''}
-            <br />Odds: {pct(1)} easy · {pct(2)} medium · {pct(3)} hard
+            {me.skipsLeft} skip{me.skipsLeft === 1 ? '' : 's'} left · Odds: {pct(1)} easy · {pct(2)} medium · {pct(3)} hard
           </p>
           {!hand && <div className="spinner" />}
           {hand?.quests.map((q) => {
@@ -189,17 +207,17 @@ function Play({ store, code, game, players, me, hand, events, names, isHost }: {
         </>
       )}
 
-      {tab === 'scores' && <Scores players={players} me={me.id} />}
+      {tab === 'scores' && <Roster scores {...{ store, players, pid, isAdmin, adminPid: game.adminPid }} />}
       {tab === 'feed' && (
         <>
-          <FolderLink store={store} code={code} />
-          <Feed {...{ events, names, canUndo: isHost, onUndo: (id) => undoEvent(store, code, id) }} />
+          <FolderLink store={store} />
+          <Feed {...{ events, names, canUndo: isAdmin, onUndo: (id) => undoEvent(store, id) }} />
         </>
       )}
 
-      {isHost && (
-        <button className="link block" onClick={() => confirm('End the game for everyone?') && endGame(store, code)}>
-          End game
+      {isAdmin && (
+        <button className="link block" onClick={() => confirm('End the game for everyone? This is for the last day of the trip.') && endGame(store)}>
+          End the game
         </button>
       )}
 
@@ -209,9 +227,9 @@ function Play({ store, code, game, players, me, hand, events, names, isHost }: {
           onCancel={() => setFinishing(null)}
           onClaim={async (files, caption) => {
             const media: Media[] = files.map((f) => ({ id: store.newId(), kind: isVideo(f) ? 'video' : 'image' }));
-            const { eventId } = await completeQuest(store, code, finishing.key, players, media, caption);
+            const eventId = await completeQuest(store, pid, finishing.key, players, media, caption);
             await enqueue(files.map((file, i) => ({
-              id: media[i].id, code, eventId, uid: store.uid, player: me.name, quest: finishing.text,
+              id: media[i].id, code: GAME, eventId, uid: store.uid, player: me.name, quest: finishing.text,
               points: finishing.points, file, name: file.name, type: file.type, size: file.size,
               createdAt: Date.now(), offset: 0,
             })));
@@ -323,29 +341,16 @@ function UploadBar() {
   );
 }
 
-function FolderLink({ store, code }: { store: Store; code: string }) {
+function FolderLink({ store }: { store: Store }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!uploadsEnabled) return;
     let live = true;
-    gameFolderUrl(store, code).then((u) => live && setUrl(u)).catch(() => {});
+    gameFolderUrl(store, GAME).then((u) => live && setUrl(u)).catch(() => {});
     return () => { live = false; };
-  }, [store, code]);
+  }, [store]);
   if (!url) return null;
   return <a className="folder-link" href={url} target="_blank" rel="noreferrer">📁 Open the shared Drive folder</a>;
-}
-
-function Scores({ players, me }: { players: WithId<Player>[]; me: string }) {
-  return (
-    <ol className="list scores">
-      {ranked(players).map((p, i) => (
-        <li key={p.id} className={p.id === me ? 'mine' : ''}>
-          <span><span className="rank">{i + 1}</span>{p.name}</span>
-          <b>{p.score}</b>
-        </li>
-      ))}
-    </ol>
-  );
 }
 
 function Feed({ events, names, canUndo, onUndo }: {
@@ -358,7 +363,7 @@ function Feed({ events, names, canUndo, onUndo }: {
       {events.map((e) => (
         <li key={e.id} className={`card ${e.undone ? 'undone' : ''}`}>
           <div className="row between">
-            <span><b>{names[e.byUid] ?? '?'}</b> <span className="muted small">{kindLabel(e)}{e.secret ? ' revealed' : ''}</span></span>
+            <span><b>{names[e.byPid] ?? '?'}</b> <span className="muted small">{kindLabel(e)}{e.secret ? ' revealed' : ''}</span></span>
             <span className="pts-inline">+{e.points}</span>
           </div>
           <p className="feed-text">{e.text}</p>
@@ -414,27 +419,24 @@ function timeAgo(at: number) {
   return new Date(at).toLocaleDateString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
-function Ended({ store, code, game, players, events, names, onLeave }: {
-  store: Store; code: string; game: Game; players: WithId<Player>[]; events: WithId<DoneEvent>[];
-  names: Record<string, string>; onLeave: () => void;
+function Ended({ store, players, events, names, pid }: {
+  store: Store; players: WithId<Player>[]; events: WithId<DoneEvent>[]; names: Record<string, string>; pid: string;
 }) {
   const top = ranked(players)[0];
-  const winner = game.winnerUid ? names[game.winnerUid] : top?.name;
   const done = events.filter((e) => !e.undone).length;
   return (
     <section>
       <div className="card center-text">
         <div className="logo">🏆</div>
-        <h2 className="winner">{winner ? `${winner} wins!` : 'Game over'}</h2>
-        <p className="muted small">{done} quest{done === 1 ? '' : 's'} done</p>
+        <h2 className="winner">{top ? `${top.name} wins Isla ni Kuya!` : 'Game over'}</h2>
+        <p className="muted small">{done} quest{done === 1 ? '' : 's'} done on the island</p>
       </div>
       <UploadBar />
-      <FolderLink store={store} code={code} />
+      <FolderLink store={store} />
       <h2>Final scores</h2>
-      <Scores players={players} me="" />
+      <Roster scores {...{ store, players, pid, isAdmin: false, adminPid: '' }} />
       <h2>Every quest</h2>
       <Feed events={events} names={names} canUndo={false} onUndo={() => {}} />
-      <button className="primary" onClick={onLeave}>New game</button>
     </section>
   );
 }
